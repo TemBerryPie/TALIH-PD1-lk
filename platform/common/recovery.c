@@ -164,7 +164,7 @@ static int recovery_msg_has_fastboot(const char *recovery)
  * read-modify-write that zeroes only the first 2048 bytes (the BCB), leaving
  * the BCAB A/B record at 0x800 and the env area at 0x20000 untouched.
  */
-static void recovery_clear_talih_bcb(void)
+void recovery_clear_talih_bcb(void)
 {
 	unsigned char *blk = (unsigned char *)malloc(4096);
 	long len;

@@ -67,10 +67,21 @@
 #include <platform/env.h>
 #endif
 #include <boot_info.h>
+#include <recovery.h>
 
 /*** FIXME!!! #include <disp_drv.h>           // for DISP_IsLcmFound(), DISP_GetVRamSize() ***/
 BOOL DISP_IsLcmFound(void);
 UINT32 DISP_GetVRamSize(void);
+
+#if defined(TALIH_PD1)
+/* Clear the para BCB and set/clear RTC PDN1 bit13 together so a fastboot
+ * exit cannot fall back into fastboot through a stale BCB. */
+static void talih_clear_boot_flags(bool stay_fastboot)
+{
+	recovery_clear_talih_bcb();
+	Set_Clr_RTC_PDN1_bit13(stay_fastboot);
+}
+#endif
 
 
 extern struct fastboot_var *varlist;
@@ -340,6 +351,9 @@ void cmd_continue(const char *arg, void *data, unsigned sz)
 	//mtk_wdt_init(); //re-open wdt
 	timer_cancel(&wdt_timer);
 	mtk_wdt_restart();
+#if defined(TALIH_PD1)
+	talih_clear_boot_flags(false);
+#endif
 
 	/*Will not return*/
 	boot_linux_from_storage();
@@ -428,7 +442,7 @@ void cmd_reboot_fastboot(const char *arg, void *data, unsigned sz)
 	fastboot_okay("");
 	udc_stop();
 	msleep(800);
-	Set_Clr_RTC_PDN1_bit13(true);
+	talih_clear_boot_flags(true);
 	mtk_arch_reset(1); //bypass pwr key when reboot
 #else
 	if (recovery_set_fastboot_cmd() == FALSE) {
@@ -599,6 +613,9 @@ void cmd_reboot(const char *arg, void *data, unsigned sz)
 	// Dis-connect USB before hardware reset for avoiding PC HOST was not synced.
 	udc_stop();
 	msleep(800);
+#if defined(TALIH_PD1)
+	talih_clear_boot_flags(false);
+#endif
 
 	mtk_arch_reset(1); //bypass pwr key when reboot
 }
@@ -612,7 +629,11 @@ void cmd_reboot_bootloader(const char *arg, void *data, unsigned sz)
 	udc_stop();
 	msleep(800);
 
+#if defined(TALIH_PD1)
+	talih_clear_boot_flags(true);
+#else
 	Set_Clr_RTC_PDN1_bit13(true); //Set RTC fastboot bit
+#endif
 	mtk_arch_reset(1); //bypass pwr key when reboot
 }
 
@@ -769,6 +790,9 @@ void cmd_boot(const char *arg, void *data, unsigned sz)
 	//mtk_wdt_init(); //re-open wdt
 	timer_cancel(&wdt_timer);
 	mtk_wdt_restart();
+#if defined(TALIH_PD1)
+	talih_clear_boot_flags(false);
+#endif
 
 	g_boot_mode = NORMAL_BOOT;
 	custom_port_in_kernel(g_boot_mode, cmdline_get());

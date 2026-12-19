@@ -41,6 +41,7 @@
 #include <platform/mtk_wdt.h>
 #include <platform/mt_leds.h>       // for mt65xx_backlight_on()
 #include <env.h>
+#include <recovery.h>
 
 // global variable for specifying boot mode (default = NORMAL)
 extern  int unshield_recovery_detection(void);
@@ -125,6 +126,11 @@ void boot_mode_select(void)
 		dprintf(CRITICAL, "[FASTBOOT] reboot to boot loader\n");
 		g_boot_mode = FASTBOOT;
 		Set_Clr_RTC_PDN1_bit13(false);
+#if defined(TALIH_PD1)
+		/* Android may have written both RTC bit13 and a para BCB;
+		 * consume the BCB here so fastboot reboot does not loop. */
+		recovery_clear_talih_bcb();
+#endif
 		return;
 	}
 	/*If forbidden mode is factory, cacel the factory key detection*/
@@ -200,6 +206,9 @@ void boot_mode_select(void)
 		dprintf(INFO,"[FASTBOOT] reboot to boot loader\n");
 		g_boot_mode = FASTBOOT;
 		Set_Clr_RTC_PDN1_bit13(false);
+#if defined(TALIH_PD1)
+		recovery_clear_talih_bcb();
+#endif
 		return TRUE;
 	}
 #endif

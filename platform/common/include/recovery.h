@@ -46,6 +46,9 @@ struct misc_message {
 extern BOOL recovery_check_command_trigger(void) __attribute__((weak));
 BOOL check_ota_result(void);
 BOOL clear_ota_result(void);
+#if defined(TALIH_PD1)
+void recovery_clear_talih_bcb(void);
+#endif
 
 struct bootloader_message {
     char command[32];
