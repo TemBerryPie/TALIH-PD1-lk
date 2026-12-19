@@ -18,8 +18,9 @@
 - 请务必在 MTK Client 等工具中确认该设备 SBC = False 再刷入！
 - 刷入前请务必备份原厂 lk 分区！
 - 当前 fastboot 并不完善，只能稳定刷写 128MB 以内的分区
+- 该 lk 只在 [fumorn/TALIH-PD1-Kernel](https://github.com/fumorn/TALIH-PD1-Kernel) Action #101 构建的内核中测试过，其他内核不保证可用性
 
 ## 致谢
 
 - 本项目使用或参考了 [svoboda18/lk](https://github.com/svoboda18/lk) 和 [TheGammaSqueeze/lk-mt6785](https://github.com/TheGammaSqueeze/lk-mt6785) 两个项目的源码
-- 感谢 [fumorn](https://github.com/fumorn) 测试早期补丁版lk
+- 感谢 [fumorn](https://github.com/fumorn) 测试早期补丁版lk，以及提供该设备开源内核
