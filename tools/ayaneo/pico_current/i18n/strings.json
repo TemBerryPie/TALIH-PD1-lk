@@ -1,0 +1,2172 @@
+{
+ "_about": "The English of every menu text tr() looks up (emu/gba/pico_i18n.c), exactly as in the code. kind says where it is drawn; 'one' is the English for a count of 1 where the text changes with a count. Each <code>.json maps these to its language: a text, or for a count an object of the forms the language has (one, two, few, many, zero, other).",
+ "strings": [
+  {
+   "en": "Games",
+   "kind": "rail",
+   "note": "home rail tab next to an icon; one short word"
+  },
+  {
+   "en": "Resume",
+   "kind": "rail",
+   "note": "home rail tab next to an icon; one short word"
+  },
+  {
+   "en": "Settings",
+   "kind": "rail",
+   "note": "home rail tab next to an icon; one short word"
+  },
+  {
+   "en": "Home",
+   "kind": "header",
+   "note": "header next to the GammaOS Pico brand: the home screen"
+  },
+  {
+   "en": "Game library",
+   "kind": "header",
+   "note": "header and heading: the list of games of one system"
+  },
+  {
+   "en": "Open library",
+   "kind": "hint",
+   "note": "button hint and button: open the selected system's game list"
+  },
+  {
+   "en": "Section",
+   "kind": "hint",
+   "note": "button hint: L/R switch the home tab"
+  },
+  {
+   "en": "Select",
+   "kind": "hint",
+   "note": "button hint: A picks the focused row"
+  },
+  {
+   "en": "Launch",
+   "kind": "hint",
+   "note": "button hint: A starts the game"
+  },
+  {
+   "en": "Back",
+   "kind": "hint",
+   "note": "button hint: B goes back"
+  },
+  {
+   "en": "Game systems",
+   "kind": "heading",
+   "note": "heading in capitals over the selected system's logo"
+  },
+  {
+   "en": "%d games",
+   "kind": "value",
+   "note": "the number of games of a system; %d is the count",
+   "one": "%d game"
+  },
+  {
+   "en": "Library",
+   "kind": "word",
+   "note": "small word after the game count (the system's library)"
+  },
+  {
+   "en": "Systems",
+   "kind": "heading",
+   "note": "heading in capitals left of the strip of system logos; very short"
+  },
+  {
+   "en": "Recently played",
+   "kind": "heading",
+   "note": "heading in capitals over the list of recent games"
+  },
+  {
+   "en": "The games you play appear here.",
+   "kind": "about",
+   "note": "shown when no game has been played yet"
+  },
+  {
+   "en": "Blue",
+   "kind": "value",
+   "note": "a colour of the menu theme"
+  },
+  {
+   "en": "Violet",
+   "kind": "value",
+   "note": "a colour of the menu theme"
+  },
+  {
+   "en": "Crimson",
+   "kind": "value",
+   "note": "a colour of the menu theme"
+  },
+  {
+   "en": "Amber",
+   "kind": "value",
+   "note": "a colour of the menu theme"
+  },
+  {
+   "en": "Emerald",
+   "kind": "value",
+   "note": "a colour of the menu theme"
+  },
+  {
+   "en": "Graphite",
+   "kind": "value",
+   "note": "a colour of the menu theme"
+  },
+  {
+   "en": "Indigo",
+   "kind": "value",
+   "note": "a colour of the menu theme"
+  },
+  {
+   "en": "Orchid",
+   "kind": "value",
+   "note": "a colour of the menu theme"
+  },
+  {
+   "en": "Rose",
+   "kind": "value",
+   "note": "a colour of the menu theme"
+  },
+  {
+   "en": "Coral",
+   "kind": "value",
+   "note": "a colour of the menu theme"
+  },
+  {
+   "en": "Lime",
+   "kind": "value",
+   "note": "a colour of the menu theme"
+  },
+  {
+   "en": "Teal",
+   "kind": "value",
+   "note": "a colour of the menu theme"
+  },
+  {
+   "en": "Sepia",
+   "kind": "value",
+   "note": "a colour of the menu theme"
+  },
+  {
+   "en": "Brightness",
+   "kind": "label",
+   "note": "settings row: screen brightness"
+  },
+  {
+   "en": "Volume",
+   "kind": "label",
+   "note": "settings row: sound volume"
+  },
+  {
+   "en": "Black Frame Insertion",
+   "kind": "label",
+   "note": "settings row: display setting that inserts black frames to reduce motion blur"
+  },
+  {
+   "en": "Theme",
+   "kind": "label",
+   "note": "settings row: the menu's visual theme"
+  },
+  {
+   "en": "Colour",
+   "kind": "label",
+   "note": "settings row: the colour of the menu theme"
+  },
+  {
+   "en": "BIOS Boot",
+   "kind": "label",
+   "note": "settings row: opens a page of settings for the Game Boy Advance start-up screen"
+  },
+  {
+   "en": "Game Resume",
+   "kind": "label",
+   "note": "settings row: opens a page of settings about carrying on games"
+  },
+  {
+   "en": "Boot to Android",
+   "kind": "label",
+   "note": "settings row: restart the device into Android"
+  },
+  {
+   "en": "Skip BIOS Intro",
+   "kind": "label",
+   "note": "settings row: start games without the Game Boy Advance logo screen"
+  },
+  {
+   "en": "BIOS Intro Background",
+   "kind": "label",
+   "note": "settings row: colour behind the start-up logo: Black or White"
+  },
+  {
+   "en": "Mute BIOS Audio",
+   "kind": "label",
+   "note": "settings row: silence the start-up chime"
+  },
+  {
+   "en": "BIOS Intro on Resume",
+   "kind": "label",
+   "note": "settings row: show the start-up logo before a resumed game"
+  },
+  {
+   "en": "Resume on Power On",
+   "kind": "label",
+   "note": "settings row: when the device powers on, go straight back into the last game"
+  },
+  {
+   "en": "Resume on Game Open",
+   "kind": "label",
+   "note": "settings row: opening a game continues where it was left"
+  },
+  {
+   "en": "Language",
+   "kind": "label",
+   "note": "settings row: the language of the menus"
+  },
+  {
+   "en": "The Game Boy Advance start-up screen",
+   "kind": "about",
+   "note": "explanation line under a setting; 'B: fresh' means pressing B starts the game fresh"
+  },
+  {
+   "en": "Where games carry on from",
+   "kind": "about",
+   "note": "explanation line under a setting; 'B: fresh' means pressing B starts the game fresh"
+  },
+  {
+   "en": "Restart into Android",
+   "kind": "about",
+   "note": "explanation line under a setting; 'B: fresh' means pressing B starts the game fresh"
+  },
+  {
+   "en": "Start games without the logo screen",
+   "kind": "about",
+   "note": "explanation line under a setting; 'B: fresh' means pressing B starts the game fresh"
+  },
+  {
+   "en": "Behind the logo at start-up",
+   "kind": "about",
+   "note": "explanation line under a setting; 'B: fresh' means pressing B starts the game fresh"
+  },
+  {
+   "en": "The start-up chime",
+   "kind": "about",
+   "note": "explanation line under a setting; 'B: fresh' means pressing B starts the game fresh"
+  },
+  {
+   "en": "The logo first, then the resumed game fades in",
+   "kind": "about",
+   "note": "explanation line under a setting; 'B: fresh' means pressing B starts the game fresh"
+  },
+  {
+   "en": "Power on straight back into the game you left",
+   "kind": "about",
+   "note": "explanation line under a setting; 'B: fresh' means pressing B starts the game fresh"
+  },
+  {
+   "en": "Games carry on where you left them (B: fresh)",
+   "kind": "about",
+   "note": "explanation line under a setting; 'B: fresh' means pressing B starts the game fresh"
+  },
+  {
+   "en": "The language of the menus",
+   "kind": "about",
+   "note": "explanation line under a setting; 'B: fresh' means pressing B starts the game fresh"
+  },
+  {
+   "en": "BIOS boot",
+   "kind": "heading",
+   "note": "heading in capitals of the BIOS Boot settings page"
+  },
+  {
+   "en": "Game resume",
+   "kind": "heading",
+   "note": "heading in capitals of the Game Resume settings page"
+  },
+  {
+   "en": "On",
+   "kind": "value",
+   "note": "a setting is on"
+  },
+  {
+   "en": "Off",
+   "kind": "value",
+   "note": "a setting is off"
+  },
+  {
+   "en": "Black",
+   "kind": "value",
+   "note": "colour"
+  },
+  {
+   "en": "White",
+   "kind": "value",
+   "note": "colour"
+  },
+  {
+   "en": "Open",
+   "kind": "value",
+   "note": "opens a page"
+  },
+  {
+   "en": "Press A to apply",
+   "kind": "about",
+   "note": "under a picked theme or language that is not applied yet"
+  },
+  {
+   "en": "%s (Beta)",
+   "kind": "value",
+   "note": "a theme's name (%s) marked as still being finished"
+  },
+  {
+   "en": "Beta",
+   "kind": "word",
+   "note": "small tag on a theme's picture: still being finished"
+  },
+  {
+   "en": "Classic",
+   "kind": "value",
+   "note": "name of the classic menu theme"
+  },
+  {
+   "en": "Display",
+   "kind": "label",
+   "note": "in-game menu: page of display settings"
+  },
+  {
+   "en": "Sound",
+   "kind": "label",
+   "note": "in-game menu: page of sound settings"
+  },
+  {
+   "en": "Gameplay",
+   "kind": "label",
+   "note": "in-game menu: page of gameplay settings (speed, rewind)"
+  },
+  {
+   "en": "System",
+   "kind": "label",
+   "note": "in-game menu: page of system settings"
+  },
+  {
+   "en": "Core options",
+   "kind": "label",
+   "note": "in-game menu: page of the emulator core's own options"
+  },
+  {
+   "en": "Save state",
+   "kind": "label",
+   "note": "in-game menu action"
+  },
+  {
+   "en": "Load state",
+   "kind": "label",
+   "note": "in-game menu action"
+  },
+  {
+   "en": "Reset game",
+   "kind": "label",
+   "note": "in-game menu action"
+  },
+  {
+   "en": "Exit game",
+   "kind": "label",
+   "note": "in-game menu action"
+  },
+  {
+   "en": "Slot %s · %s",
+   "kind": "value",
+   "note": "save state slot: %s the slot number, then Used or Empty"
+  },
+  {
+   "en": "Slot %s",
+   "kind": "value",
+   "note": "save state slot: %s the slot number"
+  },
+  {
+   "en": "Used",
+   "kind": "word",
+   "note": "a save state slot that holds a state"
+  },
+  {
+   "en": "Empty",
+   "kind": "word",
+   "note": "a save state slot with nothing in it"
+  },
+  {
+   "en": "LCD Filter",
+   "kind": "label",
+   "note": "in-game menu setting: a filter that imitates an LCD screen"
+  },
+  {
+   "en": "Color Correction",
+   "kind": "label",
+   "note": "in-game menu setting: colour correction of the handheld screen"
+  },
+  {
+   "en": "Aspect Ratio",
+   "kind": "label",
+   "note": "in-game menu setting: shape of the picture"
+  },
+  {
+   "en": "Save Slot",
+   "kind": "label",
+   "note": "in-game menu setting: which save state slot"
+  },
+  {
+   "en": "Load State",
+   "kind": "label",
+   "note": "in-game menu setting: load a save state"
+  },
+  {
+   "en": "Save State",
+   "kind": "label",
+   "note": "in-game menu setting: save a save state"
+  },
+  {
+   "en": "Battery",
+   "kind": "label",
+   "note": "in-game menu setting: battery level"
+  },
+  {
+   "en": "CPU Clock",
+   "kind": "label",
+   "note": "in-game menu setting: processor speed"
+  },
+  {
+   "en": "Panel Refresh",
+   "kind": "label",
+   "note": "in-game menu setting: the screen's measured refresh rate"
+  },
+  {
+   "en": "BFI",
+   "kind": "label",
+   "note": "in-game menu setting: black frame insertion (abbreviation, keep short)"
+  },
+  {
+   "en": "Run-Ahead",
+   "kind": "label",
+   "note": "in-game menu setting: input latency reduction by running frames ahead"
+  },
+  {
+   "en": "Rewind",
+   "kind": "label",
+   "note": "in-game menu setting: rewinding the game"
+  },
+  {
+   "en": "Benchmark (Uncap)",
+   "kind": "label",
+   "note": "in-game menu setting: run the game as fast as possible to measure speed"
+  },
+  {
+   "en": "Show FPS",
+   "kind": "label",
+   "note": "in-game menu setting: show frames per second on screen"
+  },
+  {
+   "en": "Latency LED",
+   "kind": "label",
+   "note": "in-game menu setting: an LED that flashes to measure input latency"
+  },
+  {
+   "en": "GBA Core",
+   "kind": "label",
+   "note": "in-game menu setting: which Game Boy Advance emulator core"
+  },
+  {
+   "en": "Core Settings",
+   "kind": "label",
+   "note": "in-game menu setting: the emulator core's own settings"
+  },
+  {
+   "en": "Reset Game",
+   "kind": "label",
+   "note": "in-game menu setting: restart the game"
+  },
+  {
+   "en": "Close",
+   "kind": "label",
+   "note": "in-game menu setting: close the menu"
+  },
+  {
+   "en": "Exit Game",
+   "kind": "label",
+   "note": "in-game menu setting: leave the game for the menu"
+  },
+  {
+   "en": "Palette",
+   "kind": "label",
+   "note": "in-game menu setting: colours used for original Game Boy games"
+  },
+  {
+   "en": "Correction Mode",
+   "kind": "label",
+   "note": "in-game menu setting: how colour correction is computed"
+  },
+  {
+   "en": "Dark Filter",
+   "kind": "label",
+   "note": "in-game menu setting: darkens the picture"
+  },
+  {
+   "en": "Region",
+   "kind": "label",
+   "note": "in-game menu setting: console region of the game"
+  },
+  {
+   "en": "Refresh Rate",
+   "kind": "label",
+   "note": "in-game menu setting: refresh rate"
+  },
+  {
+   "en": "Overscan",
+   "kind": "label",
+   "note": "in-game menu setting: cropping of the picture's border"
+  },
+  {
+   "en": "Audio Filter",
+   "kind": "label",
+   "note": "in-game menu setting: sound interpolation"
+  },
+  {
+   "en": "Hi-Res Blend",
+   "kind": "label",
+   "note": "in-game menu setting: blending of high resolution modes"
+  },
+  {
+   "en": "Turbo (auto-fire)",
+   "kind": "label",
+   "note": "in-game menu setting: automatic repeated button presses"
+  },
+  {
+   "en": "BIOS",
+   "kind": "label",
+   "note": "in-game menu setting: which Game Boy Advance BIOS is used"
+  },
+  {
+   "en": "LCD Ghosting",
+   "kind": "label",
+   "note": "in-game menu setting: imitates the blur of the original screen"
+  },
+  {
+   "en": "Interlaced Rows",
+   "kind": "label",
+   "note": "in-game menu setting: imitates interlaced screen rows"
+  },
+  {
+   "en": "Audio Low-Pass Filter",
+   "kind": "label",
+   "note": "in-game menu setting: softens the sound"
+  },
+  {
+   "en": "Solar Sensor",
+   "kind": "label",
+   "note": "in-game menu setting: light level for games with a solar sensor"
+  },
+  {
+   "en": "Scanlines",
+   "kind": "value",
+   "note": "in-game menu value: screen filter"
+  },
+  {
+   "en": "LCD Grid",
+   "kind": "value",
+   "note": "in-game menu value: screen filter"
+  },
+  {
+   "en": "Dot Matrix",
+   "kind": "value",
+   "note": "in-game menu value: screen filter"
+  },
+  {
+   "en": "Stretch",
+   "kind": "value",
+   "note": "in-game menu value: fill the whole screen"
+  },
+  {
+   "en": "Fit",
+   "kind": "value",
+   "note": "in-game menu value: fit the screen keeping shape"
+  },
+  {
+   "en": "Pixel Perfect",
+   "kind": "value",
+   "note": "in-game menu value: whole-pixel scaling"
+  },
+  {
+   "en": "Balanced",
+   "kind": "value",
+   "note": "in-game menu value: run-ahead level"
+  },
+  {
+   "en": "Responsive",
+   "kind": "value",
+   "note": "in-game menu value: run-ahead level"
+  },
+  {
+   "en": "Max",
+   "kind": "value",
+   "note": "in-game menu value: run-ahead level: maximum"
+  },
+  {
+   "en": "Charging",
+   "kind": "value",
+   "note": "in-game menu value: battery is charging"
+  },
+  {
+   "en": "(next game)",
+   "kind": "value",
+   "note": "in-game menu value: the change applies from the next game started"
+  },
+  {
+   "en": "None",
+   "kind": "value",
+   "note": "in-game menu value: nothing"
+  },
+  {
+   "en": "Auto",
+   "kind": "value",
+   "note": "in-game menu value: automatic"
+  },
+  {
+   "en": "Auto (Detect)",
+   "kind": "value",
+   "note": "in-game menu value: detected automatically"
+  },
+  {
+   "en": "Fast",
+   "kind": "value",
+   "note": "in-game menu value: quicker method"
+  },
+  {
+   "en": "Accurate",
+   "kind": "value",
+   "note": "in-game menu value: exact method"
+  },
+  {
+   "en": "Pixel",
+   "kind": "value",
+   "note": "in-game menu value: pixel aspect"
+  },
+  {
+   "en": "Core",
+   "kind": "value",
+   "note": "in-game menu value: as the emulator core says"
+  },
+  {
+   "en": "Square",
+   "kind": "value",
+   "note": "in-game menu value: square pixels"
+  },
+  {
+   "en": "Grid",
+   "kind": "value",
+   "note": "in-game menu value: screen filter"
+  },
+  {
+   "en": "Grid+",
+   "kind": "value",
+   "note": "in-game menu value: screen filter"
+  },
+  {
+   "en": "USA",
+   "kind": "value",
+   "note": "in-game menu value: region"
+  },
+  {
+   "en": "Europe",
+   "kind": "value",
+   "note": "in-game menu value: region"
+  },
+  {
+   "en": "Japan",
+   "kind": "value",
+   "note": "in-game menu value: region"
+  },
+  {
+   "en": "Crop 8px",
+   "kind": "value",
+   "note": "in-game menu value: cut 8 pixels from the border"
+  },
+  {
+   "en": "Crop 12px",
+   "kind": "value",
+   "note": "in-game menu value: cut 12 pixels from the border"
+  },
+  {
+   "en": "Crop 16px",
+   "kind": "value",
+   "note": "in-game menu value: cut 16 pixels from the border"
+  },
+  {
+   "en": "Linear",
+   "kind": "value",
+   "note": "in-game menu value: sound interpolation"
+  },
+  {
+   "en": "Gaussian",
+   "kind": "value",
+   "note": "in-game menu value: sound interpolation"
+  },
+  {
+   "en": "Cubic",
+   "kind": "value",
+   "note": "in-game menu value: sound interpolation"
+  },
+  {
+   "en": "Sinc",
+   "kind": "value",
+   "note": "in-game menu value: sound interpolation"
+  },
+  {
+   "en": "Merge",
+   "kind": "value",
+   "note": "in-game menu value: blend method"
+  },
+  {
+   "en": "Blur",
+   "kind": "value",
+   "note": "in-game menu value: blend method"
+  },
+  {
+   "en": "N/A (>2MB)",
+   "kind": "value",
+   "note": "in-game menu value: not available for games larger than 2 MB"
+  },
+  {
+   "en": "Nintendo (SD card)",
+   "kind": "value",
+   "note": "in-game menu value: the original BIOS file from the SD card"
+  },
+  {
+   "en": "armGBA (built in)",
+   "kind": "value",
+   "note": "in-game menu value: the BIOS built into armGBA"
+  },
+  {
+   "en": "0 (Dark)",
+   "kind": "value",
+   "note": "in-game menu value: solar sensor level 0: dark"
+  },
+  {
+   "en": "10 (Full Sun)",
+   "kind": "value",
+   "note": "in-game menu value: solar sensor level 10: full sun"
+  },
+  {
+   "en": "%dh %02dm left",
+   "kind": "value",
+   "note": "battery time left: %d hours and %02d minutes, in that order"
+  },
+  {
+   "en": "%dh %02dm to full",
+   "kind": "value",
+   "note": "time until the battery is full: %d hours and %02d minutes, in that order"
+  },
+  {
+   "en": "No armGBA core on the card",
+   "kind": "status",
+   "note": "short note shown after an action in the in-game menu"
+  },
+  {
+   "en": "Takes effect at the next game start",
+   "kind": "status",
+   "note": "short note shown after an action in the in-game menu"
+  },
+  {
+   "en": "gpSP has no core settings",
+   "kind": "status",
+   "note": "short note shown after an action in the in-game menu"
+  },
+  {
+   "en": "State loaded",
+   "kind": "status",
+   "note": "short note shown after an action in the in-game menu"
+  },
+  {
+   "en": "No save state",
+   "kind": "status",
+   "note": "short note shown after an action in the in-game menu"
+  },
+  {
+   "en": "State saved",
+   "kind": "status",
+   "note": "short note shown after an action in the in-game menu"
+  },
+  {
+   "en": "Save failed",
+   "kind": "status",
+   "note": "short note shown after an action in the in-game menu"
+  },
+  {
+   "en": "Region set (some games need Reset)",
+   "kind": "status",
+   "note": "short note shown after an action in the in-game menu"
+  },
+  {
+   "en": "Mute Menu Audio",
+   "kind": "label",
+   "note": "classic theme options row: silence menu sounds"
+  },
+  {
+   "en": "Mute BIOS",
+   "kind": "label",
+   "note": "short form of Mute BIOS Audio"
+  },
+  {
+   "en": "Mute Menu",
+   "kind": "label",
+   "note": "short form of Mute Menu Audio"
+  },
+  {
+   "en": "Sort: Title",
+   "kind": "status",
+   "note": "classic theme note: game list sorted by title"
+  },
+  {
+   "en": "Sort: Publisher",
+   "kind": "status",
+   "note": "classic theme note: sorted by publisher"
+  },
+  {
+   "en": "Sort: Players",
+   "kind": "status",
+   "note": "classic theme note: sorted by number of players"
+  },
+  {
+   "en": "Sort: Release",
+   "kind": "status",
+   "note": "classic theme note: sorted by release date"
+  },
+  {
+   "en": "Sort A to Z",
+   "kind": "status",
+   "note": "classic theme note: sorted alphabetically"
+  },
+  {
+   "en": "Sort Z to A",
+   "kind": "status",
+   "note": "classic theme note: sorted reverse alphabetically"
+  },
+  {
+   "en": "Date & Time",
+   "kind": "label",
+   "note": "settings row and page heading: the clock (date, time, time zone)"
+  },
+  {
+   "en": "Year",
+   "kind": "label",
+   "note": "settings row on the Date & Time page: calendar year"
+  },
+  {
+   "en": "Month",
+   "kind": "label",
+   "note": "settings row on the Date & Time page: calendar month"
+  },
+  {
+   "en": "Day",
+   "kind": "label",
+   "note": "settings row on the Date & Time page: day of the month"
+  },
+  {
+   "en": "Hour",
+   "kind": "label",
+   "note": "settings row on the Date & Time page: hour of the day"
+  },
+  {
+   "en": "Minute",
+   "kind": "label",
+   "note": "settings row on the Date & Time page: minute of the hour"
+  },
+  {
+   "en": "Time zone",
+   "kind": "label",
+   "note": "settings row on the Date & Time page: offset from UTC"
+  },
+  {
+   "en": "24-hour clock",
+   "kind": "label",
+   "note": "settings row on the Date & Time page: show the time as 14:30 rather than 2:30 PM"
+  },
+  {
+   "en": "The clock the games and the menus keep",
+   "kind": "about",
+   "note": "explanation under the Date & Time row"
+  },
+  {
+   "en": "Hours from UTC, as the Android clock is kept",
+   "kind": "about",
+   "note": "explanation under the Time zone row"
+  },
+  {
+   "en": "%a %d %b",
+   "kind": "value",
+   "note": "date format: the language's own form of a short date. Tokens: %a weekday short name, %d day number, %b month short name, %m month number, %Y year; reorder, add or drop tokens and punctuation as the language writes dates (e.g. Thu 13 Nov)"
+  },
+  {
+   "en": "%h:%M %p",
+   "kind": "value",
+   "note": "12-hour time format. Tokens: %h hour 1..12, %M minutes, %p the AM/PM word; reorder as the language writes it (e.g. 2:30 PM)"
+  },
+  {
+   "en": "AM",
+   "kind": "word",
+   "note": "before noon, in a 12-hour time"
+  },
+  {
+   "en": "PM",
+   "kind": "word",
+   "note": "after noon, in a 12-hour time"
+  },
+  {
+   "en": "Sun",
+   "kind": "word",
+   "note": "weekday short name (abbreviation, as on a calendar)"
+  },
+  {
+   "en": "Mon",
+   "kind": "word",
+   "note": "weekday short name (abbreviation, as on a calendar)"
+  },
+  {
+   "en": "Tue",
+   "kind": "word",
+   "note": "weekday short name (abbreviation, as on a calendar)"
+  },
+  {
+   "en": "Wed",
+   "kind": "word",
+   "note": "weekday short name (abbreviation, as on a calendar)"
+  },
+  {
+   "en": "Thu",
+   "kind": "word",
+   "note": "weekday short name (abbreviation, as on a calendar)"
+  },
+  {
+   "en": "Fri",
+   "kind": "word",
+   "note": "weekday short name (abbreviation, as on a calendar)"
+  },
+  {
+   "en": "Sat",
+   "kind": "word",
+   "note": "weekday short name (abbreviation, as on a calendar)"
+  },
+  {
+   "en": "Jan",
+   "kind": "word",
+   "note": "month short name (abbreviation, as on a calendar)"
+  },
+  {
+   "en": "Feb",
+   "kind": "word",
+   "note": "month short name (abbreviation, as on a calendar)"
+  },
+  {
+   "en": "Mar",
+   "kind": "word",
+   "note": "month short name (abbreviation, as on a calendar)"
+  },
+  {
+   "en": "Apr",
+   "kind": "word",
+   "note": "month short name (abbreviation, as on a calendar)"
+  },
+  {
+   "en": "May",
+   "kind": "word",
+   "note": "month short name (abbreviation, as on a calendar)"
+  },
+  {
+   "en": "Jun",
+   "kind": "word",
+   "note": "month short name (abbreviation, as on a calendar)"
+  },
+  {
+   "en": "Jul",
+   "kind": "word",
+   "note": "month short name (abbreviation, as on a calendar)"
+  },
+  {
+   "en": "Aug",
+   "kind": "word",
+   "note": "month short name (abbreviation, as on a calendar)"
+  },
+  {
+   "en": "Sep",
+   "kind": "word",
+   "note": "month short name (abbreviation, as on a calendar)"
+  },
+  {
+   "en": "Oct",
+   "kind": "word",
+   "note": "month short name (abbreviation, as on a calendar)"
+  },
+  {
+   "en": "Nov",
+   "kind": "word",
+   "note": "month short name (abbreviation, as on a calendar)"
+  },
+  {
+   "en": "Dec",
+   "kind": "word",
+   "note": "month short name (abbreviation, as on a calendar)"
+  },
+  {
+   "en": "%d h %02d min",
+   "kind": "value",
+   "note": "a play time: %d hours and %02d minutes"
+  },
+  {
+   "en": "%d min",
+   "kind": "value",
+   "note": "a play time in minutes"
+  },
+  {
+   "en": "Played %s",
+   "kind": "about",
+   "note": "under a game's box art: how long it has been played, %s the time (e.g. 3 h 05 min)"
+  },
+  {
+   "en": "Last played %s",
+   "kind": "about",
+   "note": "under a game's box art: when it was last played, %s is today, yesterday or a date"
+  },
+  {
+   "en": "today",
+   "kind": "word",
+   "note": "last played today (inside 'Last played %s')"
+  },
+  {
+   "en": "yesterday",
+   "kind": "word",
+   "note": "last played yesterday (inside 'Last played %s')"
+  },
+  {
+   "en": "Search",
+   "kind": "hint",
+   "note": "header, heading in capitals and button hint: look for games by name"
+  },
+  {
+   "en": "All systems",
+   "kind": "heading",
+   "note": "heading in capitals after Search: the search looks through every system"
+  },
+  {
+   "en": "Type a name",
+   "kind": "about",
+   "note": "grey text in the empty search field: type part of a game's name"
+  },
+  {
+   "en": "No games found",
+   "kind": "heading",
+   "note": "heading in capitals over the search results when nothing matches"
+  },
+  {
+   "en": "Type",
+   "kind": "hint",
+   "note": "button hint on the on-screen keyboard: A types the focused key"
+  },
+  {
+   "en": "Delete",
+   "kind": "hint",
+   "note": "button hint and keyboard key: delete the last letter typed"
+  },
+  {
+   "en": "Space",
+   "kind": "hint",
+   "note": "button hint and keyboard key: type a space"
+  },
+  {
+   "en": "Clear",
+   "kind": "hint",
+   "note": "keyboard key: delete everything typed"
+  },
+  {
+   "en": "Results",
+   "kind": "hint",
+   "note": "button hint: go from the keyboard to the list of games found"
+  },
+  {
+   "en": "Keyboard",
+   "kind": "hint",
+   "note": "button hint: go back from the results to the on-screen keyboard"
+  },
+  {
+   "en": "This game could not be read from the card",
+   "kind": "about",
+   "note": "note shown along the bottom when a game cannot start: the card read failed"
+  },
+  {
+   "en": "This archive is damaged",
+   "kind": "about",
+   "note": "note: a .zip or .7z game archive is broken or its data does not check out"
+  },
+  {
+   "en": "No game was found in this archive",
+   "kind": "about",
+   "note": "note: the .zip or .7z holds no file for this system"
+  },
+  {
+   "en": "This archive uses a compression the console cannot open",
+   "kind": "about",
+   "note": "note: the .zip or .7z is packed with a method the console does not unpack"
+  },
+  {
+   "en": "This archive is password protected",
+   "kind": "about",
+   "note": "note: the .zip or .7z is encrypted"
+  },
+  {
+   "en": "This game is too large for this system",
+   "kind": "about",
+   "note": "note: the game does not fit the system's memory"
+  },
+  {
+   "en": "This archive is too large to open",
+   "kind": "about",
+   "note": "note: the archive's own file list is too big to read"
+  },
+  {
+   "en": "Archives split into parts are not supported",
+   "kind": "about",
+   "note": "note: a .zip or .7z cut into several files"
+  },
+  {
+   "en": "This game could not be started",
+   "kind": "about",
+   "note": "note: the emulator would not start the game"
+  },
+  {
+   "en": "About",
+   "kind": "label",
+   "note": "settings row: the name, version and build of GammaOS Pico"
+  },
+  {
+   "en": "Version %s",
+   "kind": "about",
+   "note": "under GammaOS Pico on the About page: %s the version number (1.0.0)"
+  },
+  {
+   "en": "Build %s, %s",
+   "kind": "about",
+   "note": "on the About page: the build, %s the commit (660b788), then %s its date (2026-11-13), in that order"
+  },
+  {
+   "en": "Experimental software, provided as it is, with no warranty",
+   "kind": "about",
+   "note": "on the About page: GammaOS Pico is experimental and comes with no warranty"
+  },
+  {
+   "en": "Swap Disk Side",
+   "kind": "label",
+   "note": "in-game menu action for Famicom Disk System games: take the disk out and put the next side in"
+  },
+  {
+   "en": "Disk side changed",
+   "kind": "status",
+   "note": "short note shown after an action in the in-game menu: the other disk side is now in"
+  },
+  {
+   "en": "Disk System games need disksys.rom in the bios folder",
+   "kind": "about",
+   "note": "note shown along the bottom when a Famicom Disk System game cannot start: the BIOS file disksys.rom is not in the card's bios folder (keep disksys.rom and bios as they are)"
+  },
+  {
+   "en": "Link",
+   "kind": "rail",
+   "note": "home rail tab and button hint: playing together and sharing games with a console nearby over Bluetooth; one short word"
+  },
+  {
+   "en": "Play together",
+   "kind": "label",
+   "note": "row: this console hosts the game for a friend's console nearby"
+  },
+  {
+   "en": "Playing together",
+   "kind": "label",
+   "note": "title of the screen shown while two consoles start a game together"
+  },
+  {
+   "en": "Join a game",
+   "kind": "label",
+   "note": "row: join a game a console nearby hosts"
+  },
+  {
+   "en": "Receive",
+   "kind": "label",
+   "note": "row and title: wait for a console nearby to send games to this one"
+  },
+  {
+   "en": "Send",
+   "kind": "label",
+   "note": "row, title and button hint: send this game to a console nearby"
+  },
+  {
+   "en": "Join",
+   "kind": "hint",
+   "note": "button hint: A joins the console picked"
+  },
+  {
+   "en": "Cancel",
+   "kind": "hint",
+   "note": "button hint: B stops what is going on"
+  },
+  {
+   "en": "OK",
+   "kind": "hint",
+   "note": "button hint: A closes the note"
+  },
+  {
+   "en": "With %s",
+   "kind": "status",
+   "note": "%s is the other console's name"
+  },
+  {
+   "en": "%s of %s",
+   "kind": "value",
+   "note": "how far a transfer is: an amount of a total, like 1.2 MB of 8.0 MB"
+  },
+  {
+   "en": "%s of %s, %u KB/s, %u s left",
+   "kind": "about",
+   "note": "an amount of a total, the speed in kilobytes a second, the seconds left (%u numbers)"
+  },
+  {
+   "en": "A friend joined. Starting...",
+   "kind": "about",
+   "note": "status while hosting"
+  },
+  {
+   "en": "Connecting...",
+   "kind": "status",
+   "note": "status"
+  },
+  {
+   "en": "It arrived damaged and was not kept.",
+   "kind": "about",
+   "note": "a file sent over Bluetooth failed its check"
+  },
+  {
+   "en": "It was cancelled.",
+   "kind": "about",
+   "note": "a transfer was stopped"
+  },
+  {
+   "en": "Looking for consoles hosting a game...",
+   "kind": "about",
+   "note": "status while listing consoles nearby"
+  },
+  {
+   "en": "Looking for consoles ready to receive. On the other one: Link, Receive.",
+   "kind": "about",
+   "note": "status; Link and Receive are the names of the tab and row on the other console"
+  },
+  {
+   "en": "Pick your game.",
+   "kind": "status",
+   "note": "the guest picks its own game to play with the host"
+  },
+  {
+   "en": "Starting",
+   "kind": "status",
+   "note": "step of starting a game together"
+  },
+  {
+   "en": "Starting...",
+   "kind": "status",
+   "note": "status"
+  },
+  {
+   "en": "The card could not take it.",
+   "kind": "about",
+   "note": "the memory card could not store the file"
+  },
+  {
+   "en": "The link to the other console was lost.",
+   "kind": "about",
+   "note": "error"
+  },
+  {
+   "en": "The other console could not be reached.",
+   "kind": "about",
+   "note": "error"
+  },
+  {
+   "en": "The other console does not have this game.",
+   "kind": "about",
+   "note": "error"
+  },
+  {
+   "en": "The other console has another version of this game.",
+   "kind": "about",
+   "note": "error: the other console has a game of that name whose contents differ, so playing together would not stay in step"
+  },
+  {
+   "en": "This console has another version of this game.",
+   "kind": "about",
+   "note": "error: this console has a game of that name whose contents differ from the other console's"
+  },
+  {
+   "en": "The other console has no room for it.",
+   "kind": "about",
+   "note": "error"
+  },
+  {
+   "en": "The other console has this game already.",
+   "kind": "about",
+   "note": "note after sending: nothing was copied, nothing overwritten"
+  },
+  {
+   "en": "This console has these files already.",
+   "kind": "about",
+   "note": "note after receiving: nothing was copied, nothing overwritten"
+  },
+  {
+   "en": "This game could not be read from the card.",
+   "kind": "about",
+   "note": "error"
+  },
+  {
+   "en": "To play a game together or send it: X on it in the library.",
+   "kind": "about",
+   "note": "how to host or send: press the X button on a game in the game library"
+  },
+  {
+   "en": "Waiting for a friend to join...",
+   "kind": "about",
+   "note": "status while hosting"
+  },
+  {
+   "en": "Waiting for the other console",
+   "kind": "status",
+   "note": "step of starting a game together"
+  },
+  {
+   "en": "Waiting for the other console...",
+   "kind": "about",
+   "note": "status while sending"
+  },
+  {
+   "en": "Sending your game",
+   "kind": "status",
+   "note": "step of starting a game together"
+  },
+  {
+   "en": "Receiving the other game",
+   "kind": "status",
+   "note": "step of starting a game together"
+  },
+  {
+   "en": "Sending your save",
+   "kind": "status",
+   "note": "step of starting a game together: the game's current state"
+  },
+  {
+   "en": "Receiving the other save",
+   "kind": "status",
+   "note": "step of starting a game together: the other game's current state"
+  },
+  {
+   "en": "%d files copied.",
+   "kind": "about",
+   "note": "note after sending or receiving; %d is the number of files",
+   "one": "%d file copied."
+  },
+  {
+   "en": "Copied: %d. Kept as they were: %d.",
+   "kind": "about",
+   "note": "files copied, then files the other card had already and kept"
+  },
+  {
+   "en": "A console is sending...",
+   "kind": "about",
+   "note": "status while receiving"
+  },
+  {
+   "en": "Ready. On the other console: a game, Link, Send.",
+   "kind": "about",
+   "note": "status while waiting to receive: what to do on the other console (Link and Send are its button and row)"
+  },
+  {
+   "en": "Only the host can reset the game",
+   "kind": "status",
+   "note": "short note in the in-game menu: during a game played together, only the console that hosts it resets it (on both consoles)"
+  },
+  {
+   "en": "Menu",
+   "kind": "hint",
+   "note": "classic theme hint: the menu bar"
+  },
+  {
+   "en": "Suspend Point List",
+   "kind": "heading",
+   "note": "classic theme hint and screen title: the list of suspend points (saved moments a game can carry on from)"
+  },
+  {
+   "en": "Sort",
+   "kind": "hint",
+   "note": "classic theme hint: change the order of the games"
+  },
+  {
+   "en": "Start Game",
+   "kind": "hint",
+   "note": "classic theme hint: start the game in focus"
+  },
+  {
+   "en": "Game List",
+   "kind": "hint",
+   "note": "classic theme hint: back to the list of games"
+  },
+  {
+   "en": "Lock/Unlock",
+   "kind": "hint",
+   "note": "classic theme hint on the suspend point list: lock or unlock a suspend point"
+  },
+  {
+   "en": "Move/Delete",
+   "kind": "hint",
+   "note": "classic theme hint on the suspend point list: move or delete a suspend point"
+  },
+  {
+   "en": "Save",
+   "kind": "hint",
+   "note": "classic theme hint on the suspend point list: save a suspend point"
+  },
+  {
+   "en": "Press and Hold",
+   "kind": "hint",
+   "note": "classic theme hint: hold the button down"
+  },
+  {
+   "en": "No Data",
+   "kind": "value",
+   "note": "classic theme: an empty suspend point slot"
+  },
+  {
+   "en": "If you continue from this suspend point, your game's save data will be overwritten.",
+   "kind": "about",
+   "note": "classic theme note on the suspend point list"
+  },
+  {
+   "en": "When you reset a game, you can create a suspend point.",
+   "kind": "about",
+   "note": "classic theme note when the suspend point list is empty"
+  },
+  {
+   "en": "This will delete the selected\nsuspend point data.\nDeleted data cannot be recovered.\nDo you want to continue? ",
+   "kind": "about",
+   "note": "classic theme question before a suspend point is deleted; keep the line breaks where the language needs them"
+  },
+  {
+   "en": "This game is not on this console. To play it together, copy it first: Link, Send on the other console and Link, Receive on this one.",
+   "kind": "about",
+   "note": "note on the Join screen: the host's game is not on this console; Link, Send and Receive are the names of the tab and its rows"
+  },
+  {
+   "en": "Only copy games you own. Copying a game you do not own may be against the law where you live. You copy at your own risk.",
+   "kind": "about",
+   "note": "notice shown before Send and Receive: copy only games you own, at your own risk"
+  },
+  {
+   "en": "Accept",
+   "kind": "hint",
+   "note": "button hint: A accepts the notice and goes on"
+  },
+  {
+   "en": "The other console's game is too large to play linked with this one.",
+   "kind": "about",
+   "note": "note when a linked game cannot start: the other console's cartridge does not fit this console's memory (it is sent over for the session)"
+  },
+  {
+   "en": "Same game",
+   "kind": "value",
+   "note": "Link, Join: next to the game on this console that is the same as the other console's; short"
+  },
+  {
+   "en": "Choose another game",
+   "kind": "row",
+   "note": "Link, Join: pick another game of the same system from the library to link with"
+  },
+  {
+   "en": "Play the game the other console plays, or another game to link with it.",
+   "kind": "about",
+   "note": "status, wrapped; Link, Join: the two choices of a guest on a link cable system"
+  },
+  {
+   "en": "%u point",
+   "kind": "value",
+   "note": "RetroAchievements: an achievement's worth, one point"
+  },
+  {
+   "en": "%u points",
+   "kind": "value",
+   "note": "RetroAchievements: an achievement's worth, several points"
+  },
+  {
+   "en": "Unlocked %s",
+   "kind": "status",
+   "note": "RetroAchievements detail: when it was unlocked (%s: the date)"
+  },
+  {
+   "en": "Progress",
+   "kind": "label",
+   "note": "RetroAchievements detail: an achievement's progress, heading over its bar"
+  },
+  {
+   "en": "Unlocked here, waiting to reach RetroAchievements",
+   "kind": "status",
+   "note": "RetroAchievements: unlocked offline, not sent yet"
+  },
+  {
+   "en": "Up / Down: the one before or after",
+   "kind": "hint",
+   "note": "RetroAchievements detail: the keys go to the previous or next achievement"
+  },
+  {
+   "en": "%d of %d games: %d found",
+   "kind": "status",
+   "note": "box art search under way: games done of all, box art found"
+  },
+  {
+   "en": "%d without art",
+   "kind": "value",
+   "note": "Network: how many games have no box art"
+  },
+  {
+   "en": "%s forgotten",
+   "kind": "status",
+   "note": "Wi-Fi: a saved network was removed (%s: its name)"
+  },
+  {
+   "en": "8 to 63 characters",
+   "kind": "hint",
+   "note": "Wi-Fi password keyboard: the length a password must have"
+  },
+  {
+   "en": "A Wi-Fi password has 8 to 63 characters",
+   "kind": "status",
+   "note": "Wi-Fi: the password typed is too short or too long"
+  },
+  {
+   "en": "A sends them now; they also go by themselves whenever there is a network",
+   "kind": "about",
+   "note": "RetroAchievements: unlocks waiting to be sent"
+  },
+  {
+   "en": "Account",
+   "kind": "label",
+   "note": "RetroAchievements: the account row"
+  },
+  {
+   "en": "Box art",
+   "kind": "label",
+   "note": "Network tab: the box art row and page"
+  },
+  {
+   "en": "Box art: %d found, %d not found",
+   "kind": "status",
+   "note": "box art search finished"
+  },
+  {
+   "en": "Connect to a Wi-Fi network first",
+   "kind": "status",
+   "note": "Network: something needs a network"
+  },
+  {
+   "en": "Connected",
+   "kind": "value",
+   "note": "Wi-Fi: the network the console is on"
+  },
+  {
+   "en": "Connected to %s",
+   "kind": "status",
+   "note": "Wi-Fi: the network joined (%s: its name)"
+  },
+  {
+   "en": "Done",
+   "kind": "word",
+   "note": "keyboard key: finish typing"
+  },
+  {
+   "en": "Every game has art",
+   "kind": "status",
+   "note": "box art: nothing left to find"
+  },
+  {
+   "en": "Find box art for %d game",
+   "kind": "label",
+   "note": "box art: a button, one game"
+  },
+  {
+   "en": "Find box art for %d games",
+   "kind": "label",
+   "note": "box art: a button, several games"
+  },
+  {
+   "en": "Find box art for games without it",
+   "kind": "label",
+   "note": "box art: a button"
+  },
+  {
+   "en": "Forget",
+   "kind": "word",
+   "note": "Wi-Fi: remove a saved network"
+  },
+  {
+   "en": "From the network",
+   "kind": "value",
+   "note": "box art: where the pictures come from"
+  },
+  {
+   "en": "Good",
+   "kind": "value",
+   "note": "Wi-Fi: signal strength, middle"
+  },
+  {
+   "en": "In range",
+   "kind": "value",
+   "note": "Wi-Fi: a saved network that can be joined now"
+  },
+  {
+   "en": "Locked",
+   "kind": "value",
+   "note": "Wi-Fi: a network that needs a password"
+  },
+  {
+   "en": "Look again for box art",
+   "kind": "label",
+   "note": "box art: search again, also for games already tried"
+  },
+  {
+   "en": "Network",
+   "kind": "rail",
+   "note": "home rail tab and page: Wi-Fi, box art, RetroAchievements"
+  },
+  {
+   "en": "No saved networks: a network is saved when you join it.",
+   "kind": "about",
+   "note": "Wi-Fi: the saved networks list is empty"
+  },
+  {
+   "en": "Not connected",
+   "kind": "value",
+   "note": "Wi-Fi: on, but no network joined"
+  },
+  {
+   "en": "Not set",
+   "kind": "value",
+   "note": "a setting with nothing chosen yet"
+  },
+  {
+   "en": "Not signed in",
+   "kind": "value",
+   "note": "RetroAchievements: no account"
+  },
+  {
+   "en": "Not supported",
+   "kind": "value",
+   "note": "Wi-Fi: a network the console cannot join"
+  },
+  {
+   "en": "Not working",
+   "kind": "value",
+   "note": "Wi-Fi: the chip did not start"
+  },
+  {
+   "en": "Password",
+   "kind": "label",
+   "note": "a password field"
+  },
+  {
+   "en": "Password for %s",
+   "kind": "heading",
+   "note": "Wi-Fi keyboard: the network being joined (%s: its name)"
+  },
+  {
+   "en": "Points",
+   "kind": "label",
+   "note": "RetroAchievements: the account's points"
+  },
+  {
+   "en": "Press A again to forget",
+   "kind": "hint",
+   "note": "Wi-Fi: confirm removing a saved network"
+  },
+  {
+   "en": "Press A again to sign out",
+   "kind": "hint",
+   "note": "RetroAchievements: confirm signing out"
+  },
+  {
+   "en": "Region first",
+   "kind": "value",
+   "note": "box art: prefer the picture of the game's own region"
+  },
+  {
+   "en": "RetroAchievements is missing from the card (/cores)",
+   "kind": "status",
+   "note": "RetroAchievements: its file is not on the card"
+  },
+  {
+   "en": "RetroAchievements password",
+   "kind": "heading",
+   "note": "keyboard: typing the password"
+  },
+  {
+   "en": "RetroAchievements user name",
+   "kind": "heading",
+   "note": "keyboard: typing the user name"
+  },
+  {
+   "en": "Saved",
+   "kind": "value",
+   "note": "Wi-Fi: a network joined before"
+  },
+  {
+   "en": "Saved networks",
+   "kind": "label",
+   "note": "Wi-Fi: the list of networks joined before"
+  },
+  {
+   "en": "Saved networks are joined by themselves when they are in range.",
+   "kind": "about",
+   "note": "Wi-Fi: saved networks page"
+  },
+  {
+   "en": "Search again",
+   "kind": "label",
+   "note": "Wi-Fi: scan for networks again"
+  },
+  {
+   "en": "Searching...",
+   "kind": "status",
+   "note": "Wi-Fi: scanning for networks"
+  },
+  {
+   "en": "Sending the unlocks...",
+   "kind": "status",
+   "note": "RetroAchievements: sending unlocks made offline"
+  },
+  {
+   "en": "Shift",
+   "kind": "word",
+   "note": "keyboard key: capital letters"
+  },
+  {
+   "en": "Sign in",
+   "kind": "label",
+   "note": "RetroAchievements: a button"
+  },
+  {
+   "en": "Sign in with your retroachievements.org account",
+   "kind": "about",
+   "note": "RetroAchievements: before signing in"
+  },
+  {
+   "en": "Sign out",
+   "kind": "label",
+   "note": "RetroAchievements: a button"
+  },
+  {
+   "en": "Signing in...",
+   "kind": "status",
+   "note": "RetroAchievements: signing in"
+  },
+  {
+   "en": "Softcore. Unlocks made without a network are sent later.",
+   "kind": "about",
+   "note": "RetroAchievements: how unlocks count"
+  },
+  {
+   "en": "Source",
+   "kind": "label",
+   "note": "box art: where the pictures come from (the row)"
+  },
+  {
+   "en": "Stop",
+   "kind": "word",
+   "note": "box art: stop the search"
+  },
+  {
+   "en": "Strong",
+   "kind": "value",
+   "note": "Wi-Fi: signal strength, high"
+  },
+  {
+   "en": "This network's security is not supported yet",
+   "kind": "status",
+   "note": "Wi-Fi: a network the console cannot join yet"
+  },
+  {
+   "en": "Type your user name and password",
+   "kind": "about",
+   "note": "RetroAchievements: signing in"
+  },
+  {
+   "en": "Unlocks waiting to be sent",
+   "kind": "label",
+   "note": "RetroAchievements: unlocks made offline"
+  },
+  {
+   "en": "User name",
+   "kind": "label",
+   "note": "a user name field"
+  },
+  {
+   "en": "Weak",
+   "kind": "value",
+   "note": "Wi-Fi: signal strength, low"
+  },
+  {
+   "en": "Wi-Fi",
+   "kind": "label",
+   "note": "Network tab: the Wi-Fi row and page"
+  },
+  {
+   "en": "Wi-Fi is off: it uses no power until you turn it on here.",
+   "kind": "about",
+   "note": "Wi-Fi page while Wi-Fi is off"
+  },
+  {
+   "en": "Working...",
+   "kind": "status",
+   "note": "something under way"
+  },
+  {
+   "en": "Cheats",
+   "kind": "label",
+   "note": "in-game menu: the page and the row of the game's cheat codes (also a heading over cheats with no code format named)"
+  },
+  {
+   "en": "Page",
+   "kind": "label",
+   "note": "in-game menu, Cheats page: the row that steps through a long list of cheats in parts; its value is like 2 / 5"
+  },
+  {
+   "en": "Not read",
+   "kind": "value",
+   "note": "in-game menu, Cheats page: a cheat code the emulator could not read"
+  },
+  {
+   "en": "Your cheats",
+   "kind": "label",
+   "note": "in-game menu, Cheats page: heading over the cheats the player put on the card in their own .cht file"
+  },
+  {
+   "en": "On: %s",
+   "kind": "value",
+   "note": "in-game menu: how many cheats are on, %s is the number"
+  },
+  {
+   "en": "SNES Core",
+   "kind": "label",
+   "note": "in-game menu setting: which Super Nintendo emulator core (snes9x or armSNES)"
+  },
+  {
+   "en": "No armSNES core on the card",
+   "kind": "status",
+   "note": "short note shown after an action in the in-game menu"
+  },
+  {
+   "en": "Cheat list",
+   "kind": "label",
+   "note": "in-game menu, Cheats page: the first row, naming the list of cheats in use; A opens the lists to choose from"
+  },
+  {
+   "en": "Found for this game",
+   "kind": "value",
+   "note": "in-game menu, Cheats page: the cheat list found for the game by its file's checksum or name"
+  },
+  {
+   "en": "Your cheat files",
+   "kind": "label",
+   "note": "in-game menu, Cheats page: heading over the player's own .cht files to choose from"
+  },
+  {
+   "en": "Cheat database",
+   "kind": "label",
+   "note": "in-game menu, Cheats page: heading over the titles of the cheat database on the card to choose from"
+  },
+  {
+   "en": "In use",
+   "kind": "value",
+   "note": "in-game menu, Cheats page: marks the cheat list now in use"
+  },
+  {
+   "en": "Clear search",
+   "kind": "label",
+   "note": "in-game menu, Cheats page chooser: the row that empties the search typed"
+  },
+  {
+   "en": "Controls",
+   "kind": "label",
+   "note": "in-game menu: the page and the row of the console's buttons, which button plays which of the game's buttons, and the hotkeys"
+  },
+  {
+   "en": "Buttons for",
+   "kind": "label",
+   "note": "in-game menu, Controls page: the first row, whether the buttons set here are for this game only or for every game of the system; its value is This game or All games"
+  },
+  {
+   "en": "This game",
+   "kind": "value",
+   "note": "in-game menu, Controls page: the buttons set are for this game only"
+  },
+  {
+   "en": "All games",
+   "kind": "value",
+   "note": "in-game menu, Controls page: the buttons set are the same for every game of this system"
+  },
+  {
+   "en": "Game buttons",
+   "kind": "label",
+   "note": "in-game menu, Controls page: heading over the rows of the game's own buttons (A, B, START...)"
+  },
+  {
+   "en": "Hotkeys",
+   "kind": "label",
+   "note": "in-game menu, Controls page: heading over the shortcuts (fast forward, save state...) and the buttons that run them"
+  },
+  {
+   "en": "Reset to default",
+   "kind": "label",
+   "note": "in-game menu, Controls page: the last row; A puts every button back as it came"
+  },
+  {
+   "en": "Let go of the buttons",
+   "kind": "value",
+   "note": "in-game menu, Controls page: shown on a row while waiting for every button to be released before listening"
+  },
+  {
+   "en": "Press a button",
+   "kind": "value",
+   "note": "in-game menu, Controls page: shown on a row while waiting for the button to give that job"
+  },
+  {
+   "en": "Press up to 3 buttons",
+   "kind": "value",
+   "note": "in-game menu, Controls page: shown on a hotkey's row while waiting for the buttons, pressed together, that will run it"
+  },
+  {
+   "en": "Button %d",
+   "kind": "value",
+   "note": "in-game menu, Controls page: a button of the console with no name of its own; %d is its number"
+  },
+  {
+   "en": "Up",
+   "kind": "value",
+   "note": "a direction of the d-pad (a button's name)"
+  },
+  {
+   "en": "Down",
+   "kind": "value",
+   "note": "a direction of the d-pad (a button's name)"
+  },
+  {
+   "en": "Left",
+   "kind": "value",
+   "note": "a direction of the d-pad (a button's name)"
+  },
+  {
+   "en": "Right",
+   "kind": "value",
+   "note": "a direction of the d-pad (a button's name)"
+  },
+  {
+   "en": "Turbo A",
+   "kind": "label",
+   "note": "in-game menu, Controls page: the game's A pressed again and again while the button is held"
+  },
+  {
+   "en": "Turbo B",
+   "kind": "label",
+   "note": "in-game menu, Controls page: the game's B pressed again and again while the button is held"
+  },
+  {
+   "en": "Zapper away (L)",
+   "kind": "label",
+   "note": "in-game menu, Controls page, NES: the button that points the Zapper light gun away from the screen"
+  },
+  {
+   "en": "Zapper trigger (R)",
+   "kind": "label",
+   "note": "in-game menu, Controls page, NES: the button that pulls the Zapper light gun's trigger"
+  },
+  {
+   "en": "Fast forward",
+   "kind": "label",
+   "note": "in-game menu, Controls page: hotkey that turns fast forward on and off"
+  },
+  {
+   "en": "Fast forward (hold)",
+   "kind": "label",
+   "note": "in-game menu, Controls page: hotkey, fast forward for as long as it is held"
+  },
+  {
+   "en": "Rewind (hold)",
+   "kind": "label",
+   "note": "in-game menu, Controls page: hotkey, rewind for as long as it is held"
+  },
+  {
+   "en": "Open the menu",
+   "kind": "label",
+   "note": "in-game menu, Controls page: hotkey that opens this in-game menu"
+  },
+  {
+   "en": "Fast Forward Speed",
+   "kind": "label",
+   "note": "in-game menu setting: the most fast forward speeds the game up (2x to 10x, or Unlimited)"
+  },
+  {
+   "en": "Unlimited",
+   "kind": "value",
+   "note": "value of Fast Forward Speed: as fast as the console can go"
+  },
+  {
+   "en": "Netplay",
+   "kind": "label",
+   "note": "in-game menu: the page for playing a link cable game together with another console, started from the game"
+  },
+  {
+   "en": "Host a Session",
+   "kind": "label",
+   "note": "Netplay page row: this console waits for a friend to join, from where the game is"
+  },
+  {
+   "en": "Stop Hosting",
+   "kind": "label",
+   "note": "Netplay page row while hosting: stop waiting for a friend"
+  },
+  {
+   "en": "Join a Session",
+   "kind": "label",
+   "note": "Netplay page row: look for consoles nearby that host a game this game links with"
+  },
+  {
+   "en": "Leave the Session",
+   "kind": "label",
+   "note": "Netplay page row in a session: stop playing together; each console's game carries on alone"
+  },
+  {
+   "en": "Playing With",
+   "kind": "heading",
+   "note": "Netplay page, small heading over the other console's name during a session"
+  },
+  {
+   "en": "Waiting for a friend...",
+   "kind": "status",
+   "note": "Netplay page while hosting"
+  },
+  {
+   "en": "Joining...",
+   "kind": "status",
+   "note": "Netplay page while joining a host"
+  },
+  {
+   "en": "Looking...",
+   "kind": "value",
+   "note": "Netplay page, Join row: no host found nearby yet"
+  },
+  {
+   "en": "The other console cannot play with this game.",
+   "kind": "about",
+   "note": "Netplay page note: the joining console's game does not link with this one"
+  },
+  {
+   "en": "The other console's game cannot link with this one.",
+   "kind": "about",
+   "note": "Netplay page note: the host's game is of a system that does not link with this game's"
+  },
+  {
+   "en": "Not in RetroAchievements hardcore",
+   "kind": "about",
+   "note": "Netplay page note: playing together is not allowed while RetroAchievements hardcore mode is on"
+  },
+  {
+   "en": "Cancelled",
+   "kind": "status",
+   "note": "Netplay page note: the session's start was cancelled on this console"
+  },
+  {
+   "en": "The other console cancelled.",
+   "kind": "about",
+   "note": "Netplay page note: the other console cancelled the session's start"
+  },
+  {
+   "en": "The other console did not answer.",
+   "kind": "about",
+   "note": "Netplay page note: the session's start timed out"
+  },
+  {
+   "en": "The session could not start.",
+   "kind": "about",
+   "note": "Netplay page note: the session's start failed for another reason"
+  },
+  {
+   "en": "The other console left.",
+   "kind": "about",
+   "note": "Netplay page note: the session ended because the other console left or went out of reach; this game carries on alone"
+  },
+  {
+   "en": "Big Core",
+   "kind": "label",
+   "note": "in-game menu setting: run the game on one of the console's big processor cores"
+  },
+  {
+   "en": "Big Core Clock",
+   "kind": "label",
+   "note": "in-game menu setting: the big processor core's speed in MHz"
+  },
+  {
+   "en": "Integer Scale",
+   "kind": "label",
+   "note": "in-game menu setting: scale the picture by whole numbers only"
+  },
+  {
+   "en": "Filter Alignment",
+   "kind": "label",
+   "note": "in-game menu setting: whether the LCD filter's lines follow the game's pixels or the screen's"
+  },
+  {
+   "en": "Custom Width",
+   "kind": "label",
+   "note": "in-game menu setting: first number of a custom aspect ratio"
+  },
+  {
+   "en": "Custom Height",
+   "kind": "label",
+   "note": "in-game menu setting: second number of a custom aspect ratio"
+  },
+  {
+   "en": "Not available",
+   "kind": "value",
+   "note": "in-game menu value: the setting cannot be used on this console"
+  },
+  {
+   "en": "Overscale",
+   "kind": "value",
+   "note": "in-game menu value: the next whole scale up, edges cut off"
+  },
+  {
+   "en": "Game Pixels",
+   "kind": "value",
+   "note": "in-game menu value: the filter follows the game's pixels"
+  },
+  {
+   "en": "Screen Pixels",
+   "kind": "value",
+   "note": "in-game menu value: the filter follows the screen's pixels"
+  },
+  {
+   "en": "Custom",
+   "kind": "value",
+   "note": "in-game menu value: a custom aspect ratio"
+  },
+  {
+   "en": "Needs the multi-core firmware patch",
+   "kind": "status",
+   "note": "short note shown after an action in the in-game menu"
+  }
+ ]
+}
