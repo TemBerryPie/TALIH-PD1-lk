@@ -98,6 +98,14 @@ void boot_mode_select(void)
 {
 
 	int factory_forbidden = 0;
+#ifdef TALIH_PD1
+	/* On TALIH-PD1 MT65XX_FACTORY_KEY is kpd_hw_factory_key = 0 (keypad matrix
+	 * bit 0, volume down). Selecting FACTORY_BOOT boots Android with
+	 * /vendor/etc/init/hw/factory_init.rc, which stalls before normal Android
+	 * services and watchdog-reboots (observed stuck at boot logo -> mrdump).
+	 * Never auto-select factory mode on this board. */
+	factory_forbidden = 1;
+#endif
 	//  int forbid_mode;
 	/*We put conditions here to filer some cases that can not do key detection*/
 	extern int kedump_mini(void) __attribute__((weak));
@@ -165,6 +173,14 @@ void boot_mode_select(void)
 	while (get_timer(begin)<50) {
 
 
+#ifdef TALIH_PD1
+		/* Volume down (matrix key 0) enters fastboot instead of factory mode. */
+		if (mtk_detect_key(MT65XX_FACTORY_KEY)) {
+			dprintf(CRITICAL, "[FASTBOOT] TALIH vol-down key -> fastboot\n");
+			g_boot_mode = FASTBOOT;
+			return;
+		}
+#endif
 		if (!factory_forbidden) {
 			if (mtk_detect_key(MT65XX_FACTORY_KEY)) {
 				dprintf(CRITICAL, "%s Detect key\n",MODULE_NAME);
@@ -248,6 +264,13 @@ void boot_mode_select(void)
 		 * the BCB/RTC request until the fastboot UI wires up a real key combo. */
 		if (mtk_detect_key(MT_CAMERA_KEY)) {
 			dprintf(INFO,"[FASTBOOT]Key Detect\n");
+			g_boot_mode = FASTBOOT;
+			return TRUE;
+		}
+#endif
+#ifdef TALIH_PD1
+		if (mtk_detect_key(MT65XX_FACTORY_KEY)) {
+			dprintf(INFO, "[FASTBOOT] TALIH vol-down key -> fastboot\n");
 			g_boot_mode = FASTBOOT;
 			return TRUE;
 		}
