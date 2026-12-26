@@ -52,8 +52,11 @@ struct fastboot_var {
 	const char *value;
 };
 
+void fastboot_ack(const char *code, const char *reason);
 void fastboot_okay(const char *info);
 void fastboot_fail(const char *reason);
+int usb_write(void *buf, unsigned len);
+extern unsigned fastboot_state;
 void fastboot_register(const char *prefix, void (*handle)(const char *arg, void *data, unsigned sz),
                        unsigned allowed_when_security_on, unsigned forbidden_when_lock_on);
 

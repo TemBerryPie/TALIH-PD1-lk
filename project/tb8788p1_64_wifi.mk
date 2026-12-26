@@ -7,7 +7,10 @@ TARGET := tb8788p1_64_wifi
 # ramoops address, no fstab suffix, ...).
 DEFINES += TALIH_PD1
 MODULES += app/mt_boot \
-           dev/lcm
+           dev/lcm \
+           lib/lp_lite
+# M3: liblp dynamic partition + fetch support in LK fastboot (app/mt_boot).
+TALIH_LP_SUPPORT := yes
 MTK_UFS_SUPPORT = yes
 MTK_UFS_OTP = yes
 MTK_EMMC_SUPPORT = yes

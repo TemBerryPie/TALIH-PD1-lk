@@ -81,6 +81,7 @@ extern int read_gpt(part_t *part);
 #endif
 
 #include "fastboot.h"
+#include "lp_fastboot.h"
 #include "mt_pmic.h"
 #include "blockheader.h"
 
@@ -897,6 +898,9 @@ int _virtual_partition_support(const char *arg, void *data, unsigned int* p_sz)
 bool cmd_flash_mmc_standard(const char *arg, void *data, unsigned sz);
 void cmd_flash_mmc(const char *arg, void *data, unsigned sz)
 {
+	/* Logical (super) partitions are handled via lp_lite extent mapping. */
+	if (lp_fastboot_flash_if_logical(arg, data, sz))
+		return;
 #ifdef MTK_ULTRA_FLASH
 	bool result = false;
 	if(g_ultra_flash_enable && (partition_name_history_len!=0) && (!is_special_partition(partition_name_history)))
@@ -1152,6 +1156,9 @@ void cmd_erase_mmc(const char *arg, void *data, unsigned sz)
 	unsigned int permitted = 0;
 	char msg[64];
 #endif
+
+	if (lp_fastboot_erase_if_logical(arg))
+		return;
 
 	dprintf (ALWAYS, "cmd_erase_mmc\n");
 

@@ -55,6 +55,7 @@ extern int get_off_mode_charge_status(void);  // FIXME!!! #include <xxx.h>      
 
 #include "dl_commands.h"
 #include "fastboot.h"
+#include "lp_fastboot.h"
 #ifdef MTK_GPT_SCHEME_SUPPORT
 #include <platform/partition.h>
 #else
@@ -981,6 +982,8 @@ int fastboot_init(void *base, unsigned size)
 	fastboot_register("oem ultraflash_en", cmd_oem_ultra_flash_en, TRUE, TRUE);
 	fastboot_register("ultraflash:", cmd_oem_ultra_flash, TRUE, TRUE);
 #endif
+	/* TALIH_PD1: logical partition management + fetch (no-op on other targets). */
+	lp_fastboot_register_commands();
 	event_init(&usb_online, 0, EVENT_FLAG_AUTOUNSIGNAL);
 	event_init(&txn_done, 0, EVENT_FLAG_AUTOUNSIGNAL);
 

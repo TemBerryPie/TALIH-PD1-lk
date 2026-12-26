@@ -58,6 +58,7 @@
 #include <platform/disp_drv_platform.h>
 #include <platform/mt_disp_drv.h>
 #include "fastboot.h"
+#include "lp_fastboot.h"
 #include "sys_commands.h"
 #include <mt_scp_if.h>
 #include <log_store_lk.h>
@@ -588,9 +589,12 @@ void cmd_getvar(const char *arg, void *data, unsigned sz)
 			snprintf(response, MAX_RSP_SIZE, "%s: %s", var->name, var->value);
 			fastboot_info(response);
 		}
+		lp_fastboot_getvar_all_extra();
 		fastboot_okay("Done!!");
 		return;
 	}
+	if (lp_fastboot_getvar(arg))
+		return;
 	for (var = varlist; var; var = var->next) {
 		if (!strcmp(var->name, arg)) {
 			fastboot_okay(var->value);

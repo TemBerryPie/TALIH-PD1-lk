@@ -16,6 +16,7 @@ OBJS += \
 	$(LOCAL_DIR)/odm_mdtbo.o \
 	$(LOCAL_DIR)/decompressor.o\
 	$(LOCAL_DIR)/fastboot.o \
+	$(LOCAL_DIR)/lp_fastboot.o \
 	$(LOCAL_DIR)/iothread.o \
 	$(LOCAL_DIR)/sec_hrid.o \
 	$(LOCAL_DIR)/sec_socid.o \
@@ -24,6 +25,10 @@ OBJS += \
 	$(LOCAL_DIR)/blockheader.o \
 	$(LOCAL_DIR)/bootargs.o \
 	$(LOCAL_DIR)/fdt_op.o
+
+ifeq ($(strip $(TALIH_LP_SUPPORT)),yes)
+INCLUDES += -I$(LK_TOP_DIR)/lib/lp_lite
+endif
 
 ifeq ($(FASTBOOT_PARALLEL_DOWNLOAD),yes)
 OBJS += \
