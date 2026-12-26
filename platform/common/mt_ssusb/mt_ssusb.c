@@ -1693,8 +1693,12 @@ static void mt_udc_epx_handler(u8 ep_num, u8 dir) {
 			      __func__, req->length, ept->rcv_urb->actual_length);
 #endif
 
-			/* Deal with FASTBOOT command */
-			if ((req->length >= ept->rcv_urb->actual_length) && req->length == 64) {
+			/* Deal with FASTBOOT command: legacy fixed 64-byte request, or an explicit
+			 * variable-length command read (req->cmd_read). QMU closes the RX GPD on a
+			 * short USB packet (< maxpkt) or when the buffer fills, so count holds this
+			 * command's byte count; do not wait to fill req->length bytes. */
+			if ((req->length >= ept->rcv_urb->actual_length) &&
+					(req->length == 64 || (req->cmd_read && count > 0))) {
 				req->length = count;
 
 				/* mask EPx INTRRXE */
@@ -1710,7 +1714,8 @@ static void mt_udc_epx_handler(u8 ep_num, u8 dir) {
 
 			/* Deal with DATA transfer */
 			if ((req->length == ept->rcv_urb->actual_length) ||
-			        ((req->length >= ept->rcv_urb->actual_length) && req->length == 64)) {
+			        ((req->length >= ept->rcv_urb->actual_length) &&
+			         (req->length == 64 || (req->cmd_read && count > 0)))) {
 				handle_ept_complete(ept);
 
 				/* mask EPx INTRRXE */
@@ -2536,6 +2541,7 @@ struct udc_request *udc_request_alloc(void) {
 		panic("%s cannot allocate memory!\n", __func__);
 	req->buf = NULL;
 	req->length = 0;
+	req->cmd_read = 0;
 	return req;
 }
 

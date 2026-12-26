@@ -32,6 +32,8 @@
 #ifndef __FASTBOOT_H
 #define __FASTBOOT_H
 
+#include <sys/types.h>
+
 #define STATE_OFFLINE   0
 #define STATE_COMMAND   1
 #define STATE_COMPLETE  2
@@ -56,6 +58,10 @@ void fastboot_ack(const char *code, const char *reason);
 void fastboot_okay(const char *info);
 void fastboot_fail(const char *reason);
 int usb_write(void *buf, unsigned len);
+int usb_read_cmd(void *_buf, unsigned len);
+int usb_write_with_timeout(void *buf, unsigned len, time_t timeout);
+void fastboot_no_reply(void);
+void fastboot_session_recover(void);
 extern unsigned fastboot_state;
 void fastboot_register(const char *prefix, void (*handle)(const char *arg, void *data, unsigned sz),
                        unsigned allowed_when_security_on, unsigned forbidden_when_lock_on);

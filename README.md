@@ -6,18 +6,16 @@
 
 ## 主要特点
 
-- 修复了原厂 lk 中 fastboot 无法正常启动的问题
-- 去除分区校验
-
-## 接下来的计划
-
-- 为 fastboot 添加动态分区操作和 expdb 等分区回读支持
+- 修复了原厂 lk 中 fastboot 无法正常启动的问题，去除分区校验
+- 不用进 fastbootd 就能直接刷写和擦除 `super` 里的动态分区（比如 `system`），大镜像自动分包，空间不够会自动扩容；实测可直接刷写 3GB 以上的 `system` 镜像
+- 支持在 fastboot 里直接管理动态分区：创建（`fastboot create-logical-partition 名称 大小`）、调整大小（`fastboot resize-logical-partition 名称 大小`）、删除（`fastboot delete-logical-partition 名称`）
+- 支持 `fastboot fetch` 把分区内容拉回电脑，最实用的是直接抓取 `expdb` 内核崩溃/死机日志（例如 `fastboot fetch expdb expdb.bin`），不开机时也能先取日志排错，也可以备份分区镜像
 
 ## 注意事项
 
 - 请务必在 MTK Client 等工具中确认该设备 SBC = False 再刷入！
 - 刷入前请务必备份原厂 lk 分区！
-- 当前 fastboot 并不完善，只能稳定刷写 128MB 以内的分区
+- 创建、调整、删除动态分区会直接改动 `super` 分区表，请勿误删或缩小正在使用的系统分区，操作前建议备份重要数据
 - 该 lk 只在 [fumorn/TALIH-PD1-Kernel](https://github.com/fumorn/TALIH-PD1-Kernel) Action #101 构建的内核中测试过，其他内核不保证可用性
 
 ## 致谢

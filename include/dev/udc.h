@@ -36,6 +36,7 @@ struct udc_request {
 	unsigned length;
 	void (*complete)(struct udc_request *req, unsigned actual, int status);
 	void *context;
+	unsigned int cmd_read; /* 1: bulk-OUT fastboot command read, complete on first RX completion */
 };
 
 /* endpoints are opaque handles specific to the particular device controller */

@@ -205,7 +205,7 @@ const char *fastboot_get_var(const char *name)
 	return "";
 }
 
-int usb_read(void *_buf, unsigned len)
+static int usb_read_common(void *_buf, unsigned len, int is_cmd)
 {
 	int r;
 	unsigned xfer;
@@ -217,6 +217,7 @@ int usb_read(void *_buf, unsigned len)
 
 	while (len > 0) {
 		xfer = (len > MAX_USBFS_BULK_SIZE) ? MAX_USBFS_BULK_SIZE : len;
+		req->cmd_read = is_cmd;
 		req->buf = buf;
 		req->length = xfer;
 		req->complete = req_complete;
@@ -238,13 +239,27 @@ int usb_read(void *_buf, unsigned len)
 
 		/* short transfer? */
 		if (req->length != xfer) break;
+		/* one command read consumes at most one RX GPD, never spill into the next command */
+		if (is_cmd) break;
 	}
 
+	req->cmd_read = 0;
 	return count;
 
 oops:
+	req->cmd_read = 0;
 	fastboot_state = STATE_ERROR;
 	return -1;
+}
+
+int usb_read(void *_buf, unsigned len)
+{
+	return usb_read_common(_buf, len, 0);
+}
+
+int usb_read_cmd(void *_buf, unsigned len)
+{
+	return usb_read_common(_buf, len, 1);
 }
 
 int usb_read_with_timeout(void *_buf, unsigned len, time_t timeout)
@@ -260,6 +275,7 @@ int usb_read_with_timeout(void *_buf, unsigned len, time_t timeout)
 
 	while (len > 0) {
 		xfer = (len > MAX_USBFS_BULK_SIZE) ? MAX_USBFS_BULK_SIZE : len;
+		req->cmd_read = 0;
 		req->buf = buf;
 		req->length = xfer;
 		req->complete = req_complete;
@@ -299,6 +315,7 @@ int usb_write(void *buf, unsigned len)
 	if (fastboot_state == STATE_ERROR)
 		goto oops;
 
+	req->cmd_read = 0;
 	req->buf = buf;
 	req->length = len;
 	req->complete = req_complete;
@@ -331,6 +348,7 @@ int usb_write_with_timeout(void *buf, unsigned len, time_t timeout)
 	if (fastboot_state == STATE_ERROR)
 		goto oops;
 
+	req->cmd_read = 0;
 	req->buf = buf;
 	req->length = len;
 	req->complete = req_complete;
@@ -454,7 +472,10 @@ again:
 #endif
 	while (fastboot_state != STATE_ERROR) {
 		memset(buffer, 0, sizeof(buffer));
-		r = usb_read(buffer, MAX_RSP_SIZE);
+		/* Read variable-length fastboot commands (QMU completes command RX on short
+		 * USB packet via usb_read_cmd, not only on exact byte count). Leave room so
+		 * trailing NUL never touches adjacent cache lines. */
+		r = usb_read_cmd(buffer, sizeof(buffer) - 64);
 #ifdef AYANEO_GBA_SD
 		if (r < 0 && fails_in_row < 100) {
 			extern unsigned int ayaneo_bb_uptime_ms(void);

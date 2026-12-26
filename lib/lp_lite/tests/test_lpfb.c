@@ -228,6 +228,8 @@ const char *get_suffix(void)
 
 unsigned fastboot_state = STATE_COMMAND;
 static long g_fail_usb_at_msg = -1;
+static long g_timeout_usb_at_msg = -1;
+static int g_reply_dropped = 0;
 
 #define MAX_MSGS 65536
 static uint8_t *g_usb_stream;
@@ -256,6 +258,32 @@ int usb_write(void *buf, unsigned len)
 	return record_usb_frame(buf, len);
 }
 
+/* Mirrors fastboot.c usb_write_with_timeout: timeout cancels request and returns -1
+ * without STATE_ERROR (host stopped reading), txn error sets STATE_ERROR. */
+int usb_write_with_timeout(void *buf, unsigned len, time_t timeout)
+{
+	(void)timeout;
+	if (fastboot_state == STATE_ERROR)
+		return -1;
+	if (g_timeout_usb_at_msg >= 0 && g_nmsg >= g_timeout_usb_at_msg) {
+		g_reply_dropped = 1;
+		return -1;
+	}
+	return record_usb_frame(buf, len);
+}
+
+void fastboot_no_reply(void)
+{
+	if (fastboot_state == STATE_COMMAND)
+		fastboot_state = STATE_COMPLETE;
+}
+
+void fastboot_session_recover(void)
+{
+	if (fastboot_state == STATE_ERROR)
+		fastboot_state = STATE_COMMAND;
+}
+
 /* Exact semantics of LK fastboot.c fastboot_ack / fastboot_info. */
 void fastboot_ack(const char *code, const char *reason)
 {
@@ -275,7 +303,7 @@ void fastboot_info(const char *reason)
 {
 	char response[64];
 
-	if (fastboot_state != STATE_COMMAND || !reason)
+	if (fastboot_state != STATE_COMMAND || !reason || g_reply_dropped)
 		return;
 	memset(response, 0, sizeof(response));
 	snprintf(response, sizeof(response), "INFO%s", reason);
@@ -376,6 +404,31 @@ static void host_run_raw(const char *wire_cmd)
 		}
 	}
 	fastboot_fail("unknown command");
+}
+
+/* Faithful model of fastboot.c's command loop without external state reset:
+ * returns 1 if the session stays in the command loop, 0 if it would exit to offline. */
+static int host_loop_step(const char *wire_cmd)
+{
+	int i;
+
+	if (fastboot_state == STATE_ERROR)
+		return 0;
+	g_nmsg = 0;
+	g_usb_len = 0;
+	g_reply_dropped = 0; /* fastboot.c:474 */
+
+	for (i = 0; i < g_ncmd; i++) {
+		if (!memcmp(wire_cmd, g_cmds[i]->prefix, g_cmds[i]->prefix_len)) {
+			fastboot_state = STATE_COMMAND;
+			g_cmds[i]->handle(wire_cmd + g_cmds[i]->prefix_len, g_download_base, g_download_size);
+			if (fastboot_state == STATE_COMMAND)
+				fastboot_fail("unknown reason");
+			return fastboot_state != STATE_ERROR;
+		}
+	}
+	fastboot_fail("unknown command");
+	return fastboot_state != STATE_ERROR;
 }
 
 static uint32_t frame_start(int idx)
@@ -648,6 +701,30 @@ static void sw_skip(struct sw *w, uint32_t blocks)
 	w->nchunks++;
 }
 
+static void sw_crc_ex(struct sw *w, uint32_t chunk_sz, uint32_t total_sz)
+{
+	chunk_header_t ch;
+	uint8_t payload[16];
+
+	memset(&ch, 0, sizeof(ch));
+	memset(payload, 0x5A, sizeof(payload));
+	ch.chunk_type = CHUNK_TYPE_CRC;
+	ch.chunk_sz = (uint16_t)chunk_sz;
+	ch.total_sz = total_sz;
+	sw_bytes(w, &ch, sizeof(ch));
+	if (total_sz > sizeof(ch)) {
+		uint32_t plen = total_sz - sizeof(ch);
+		if (plen > sizeof(payload)) plen = sizeof(payload);
+		sw_bytes(w, payload, plen);
+	}
+	w->nchunks++;
+}
+
+static void sw_crc(struct sw *w, uint32_t total_sz)
+{
+	sw_crc_ex(w, 0, total_sz);
+}
+
 static uint8_t *sw_finish(struct sw *w, uint32_t *out_sz)
 {
 	sparse_header_t sh;
@@ -785,27 +862,22 @@ int main(int argc, char **argv)
 		/* size 0 returns OKAY (not DATA) */
 		host_expect_okay("fetch:expdb:0x0:0x0", reply, sizeof(reply));
 	}
+	CHECK(host_expect_fail("create-logical-partition:zero_c:0"),
+	      "create-logical-partition size 0 rejected FAIL");
+	CHECK(!getvar_is_logical("zero_c"), "zero-size create left no partition behind");
 	{
-		/* Mid-stream USB failure -> aborts stream without OKAY, state ERROR, session recovers. */
-		fastboot_state = STATE_COMMAND;
-		g_nmsg = 0; g_usb_len = 0;
-		g_fail_usb_at_msg = 50; /* after DATA + 49 raw writes */
-		{
-			const char *wc = "fetch:expdb:0x0:0x1000000";
-			int i;
-			for (i = 0; i < g_ncmd; i++) {
-				if (!memcmp(wc, g_cmds[i]->prefix, g_cmds[i]->prefix_len)) {
-					g_cmds[i]->handle(wc + g_cmds[i]->prefix_len, NULL, 0);
-					if (fastboot_state == STATE_COMMAND)
-						fastboot_fail("unknown reason");
-					break;
-				}
-			}
-		}
-		g_fail_usb_at_msg = -1;
-		CHECK(fastboot_state == STATE_ERROR, "mid-fetch failure sets STATE_ERROR and stops stream");
-		CHECK(getvar_is_logical("system") == 1, "session recovers after mid-fetch failure");
+		uint64_t sys_sz_before_zero = getvar_partition_size("system_a");
+		CHECK(host_expect_fail("resize-logical-partition:system_a:0"),
+		      "resize-logical-partition size 0 rejected FAIL");
+		CHECK(getvar_partition_size("system_a") == sys_sz_before_zero && sys_sz_before_zero > 0,
+		      "zero-size resize leaves partition size unchanged");
 	}
+	host_expect_okay("getvar:has-slot:system_a", reply, sizeof(reply));
+	CHECK(!strcmp(reply, "no"), "has-slot:system_a is no (explicit suffix never has slot) (%s)", reply);
+	host_expect_okay("getvar:has-slot:vendor_a", reply, sizeof(reply));
+	CHECK(!strcmp(reply, "no"), "has-slot:vendor_a is no (%s)", reply);
+	host_expect_okay("getvar:has-slot:system", reply, sizeof(reply));
+	CHECK(!strcmp(reply, "yes"), "has-slot:system still yes (%s)", reply);
 
 	/* 3. fetch logical partition */
 	{
@@ -963,6 +1035,121 @@ int main(int argc, char **argv)
 		free(sp);
 	}
 	wire_delete("sparse_err");
+
+	/* Mid-fetch failure (host stopped reading or USB error) must abort stream without
+	 * trailing frames and keep the command loop listening (not STATE_ERROR offline). */
+	{
+		char r2[128];
+		/* (a) host stops reading: write times out at frame 20 */
+		fastboot_state = STATE_COMMAND;
+		g_timeout_usb_at_msg = 20;
+		g_fail_usb_at_msg = -1;
+		int alive1 = host_loop_step("fetch:expdb:0x0:0x1000000");
+		g_timeout_usb_at_msg = -1;
+		CHECK(alive1 && fastboot_state == STATE_COMPLETE,
+		      "mid-fetch host-timeout abort keeps session alive (state=%u)", fastboot_state);
+		CHECK(g_nmsg <= 21, "timeout abort stops immediately at failed write with no extra frames (nmsg=%d)", g_nmsg);
+		/* host sent next command: its reply is clean and starts at frame 0 */
+		CHECK(host_loop_step("getvar:is-logical:system") == 1, "loop continues after timeout-aborted fetch");
+		CHECK(g_nmsg >= 1 && !strcmp(status_kind(g_nmsg - 1, r2, sizeof(r2)), "OKAY") && !strcmp(r2, "yes"),
+		      "next command after timeout-aborted fetch answered cleanly (last=%s %s)",
+		      g_nmsg >= 1 ? "yes" : "none", r2);
+
+		/* (b) hard USB transaction failure mid-fetch at frame 50 */
+		fastboot_state = STATE_COMMAND;
+		g_fail_usb_at_msg = 50;
+		g_timeout_usb_at_msg = -1;
+		int alive2 = host_loop_step("fetch:expdb:0x0:0x1000000");
+		g_fail_usb_at_msg = -1;
+		CHECK(alive2 && fastboot_state == STATE_COMPLETE,
+		      "mid-fetch hard USB failure abort keeps session alive without STATE_ERROR (state=%u)",
+		      fastboot_state);
+		CHECK(g_nmsg <= 51, "hard-fail abort stops immediately with no trailing FAIL/OKAY (nmsg=%d)", g_nmsg);
+		CHECK(host_loop_step("getvar:is-logical:system") == 1, "loop continues after hard-fail fetch");
+		CHECK(g_nmsg >= 1 && !strcmp(status_kind(g_nmsg - 1, r2, sizeof(r2)), "OKAY") && !strcmp(r2, "yes"),
+		      "next command after hard-fail fetch answered cleanly (last=%s)", r2);
+	}
+
+	/* Standard AOSP sparse CRC chunk (total_sz = 16) + bare CRC (12) compatibility. */
+	wire_create("crc_p", 16ULL * 1024 * 1024);
+	{
+		struct sw w;
+		uint8_t a[4 * 4096], b[4 * 4096];
+		uint8_t *sp, *got, *want;
+		uint32_t ssz = 0, i;
+
+		for (i = 0; i < sizeof(a); i++) a[i] = (uint8_t)(i * 3 + 1);
+		for (i = 0; i < sizeof(b); i++) b[i] = (uint8_t)(i * 7 + 2);
+
+		sw_init(&w, 4096, 12, 28);
+		sw_raw(&w, a, 4);
+		sw_crc(&w, 16); /* standard AOSP 4-byte CRC32 payload */
+		sw_fill(&w, 0xA1B2C3D4U, 4);
+		sw_crc(&w, 12); /* bare 12-byte header */
+		sw_raw(&w, b, 4);
+		sp = sw_finish(&w, &ssz);
+		direct_flash("crc_p", sp, ssz);
+		free(sp);
+
+		want = (uint8_t *)calloc(1, 12 * 4096);
+		memcpy(want, a, sizeof(a));
+		for (i = 0; i < 4 * 4096 / 4; i++)
+			((uint32_t *)(want + 4 * 4096))[i] = 0xA1B2C3D4U;
+		memcpy(want + 8 * 4096, b, sizeof(b));
+		got = fetch_bytes("crc_p", 0, 12 * 4096);
+		CHECK(got && !memcmp(got, want, 12 * 4096),
+		      "sparse RAW + CRC(16) + FILL + CRC(12) + RAW places blocks accurately");
+		free(got);
+		free(want);
+
+		/* Bogus CRC total_sz (20) and nonzero chunk_sz still rejected FAIL */
+		sw_init(&w, 4096, 4, 28);
+		sw_crc(&w, 20);
+		sp = sw_finish(&w, &ssz);
+		g_download_base = sp; g_download_size = ssz;
+		CHECK(host_expect_fail("flash:crc_p"), "CRC total_sz=20 rejected FAIL");
+		g_download_base = NULL; g_download_size = 0;
+		free(sp);
+
+		sw_init(&w, 4096, 4, 28);
+		sw_crc_ex(&w, 1, 16);
+		sp = sw_finish(&w, &ssz);
+		g_download_base = sp; g_download_size = ssz;
+		CHECK(host_expect_fail("flash:crc_p"), "CRC chunk_sz!=0 rejected FAIL");
+		g_download_base = NULL; g_download_size = 0;
+		free(sp);
+	}
+	wire_delete("crc_p");
+
+	/* Logical erase must write exact zeros across every byte (multi-extent, non-64KiB tail). */
+	{
+		wire_create("er_a", 2ULL * 1024 * 1024);
+		wire_create("er_gap", 6ULL * 1024 * 1024);
+		wire_resize("er_a", 10ULL * 1024 * 1024 + 8192);
+		{
+			uint64_t esz = getvar_partition_size("er_a");
+			uint32_t fill_sz = (uint32_t)esz;
+			uint8_t *fill = (uint8_t *)malloc(fill_sz);
+			uint8_t *back;
+
+			memset(fill, 0xA5, fill_sz);
+			direct_flash("er_a", fill, fill_sz);
+			free(fill);
+			host_expect_okay("erase:er_a", reply, sizeof(reply));
+			back = fetch_bytes("er_a", 0, esz);
+			int bad_nz = 0;
+			if (back) {
+				for (uint64_t i = 0; i < esz; i++) {
+					if (back[i] != 0) { bad_nz = 1; break; }
+				}
+			}
+			CHECK(back && !bad_nz, "logical erase zeroes all 0x%llx bytes (multi-extent exact)",
+			      (unsigned long long)esz);
+			free(back);
+		}
+		wire_delete("er_a");
+		wire_delete("er_gap");
+	}
 
 	/* Custom sparse file_hdr_sz=64 RAW+FILL+SKIP verification on clean layout. */
 	wire_create("sp64", 16ULL * 1024 * 1024);

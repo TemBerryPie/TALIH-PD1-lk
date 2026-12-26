@@ -35,6 +35,7 @@
 #define LP_IO_CHUNK_MAX          0x100000U   /* 1 MiB per storage_read/write */
 #define LP_BUF_SIZE              65536U      /* 64 KiB bounce/fill buffer */
 #define LP_USB_WRITE_CHUNK       16384U      /* match MAX_USBFS_BULK_SIZE (USB3 QMU < 63KB) */
+#define LP_FETCH_USB_TIMEOUT_MS  5000UL      /* max wait per fetch USB write (ms) */
 #define LP_INFO_STEP             0x08000000ULL /* progress INFO every 128 MiB */
 
 static struct lp_io s_lp_io;
@@ -409,9 +410,9 @@ static int logical_has_slot_base(const char *base)
 	char letter = current_slot_letter();
 	size_t nl = strlen(base);
 	uint32_t ms;
-	int found;
 
-	if (nl == 0 || nl + 3 >= sizeof(cand))
+	/* A name that already has an explicit _a/_b suffix never has another slot suffix. */
+	if (nl == 0 || name_has_explicit_suffix(base) || nl + 3 >= sizeof(cand))
 		return 0;
 	memcpy(cand, base, nl);
 	cand[nl] = '_';
@@ -420,9 +421,7 @@ static int logical_has_slot_base(const char *base)
 	ms = md_slot_for_letter(letter);
 	if (load_md(ms) != LP_ERR_OK)
 		return 0;
-	found = find_part_idx_in_loaded_md(cand, letter) >= 0 ||
-		find_part_idx_in_loaded_md(base, letter) >= 0;
-	return found;
+	return find_part_idx_in_loaded_md(cand, letter) >= 0;
 }
 
 /* ------------------------------------------------------------------------- */
@@ -567,8 +566,14 @@ static const char *flash_sparse_logical(const struct lp_partition *p, uint64_t p
 			break;
 
 		case CHUNK_TYPE_CRC:
-			if (ch.total_sz != sh.chunk_hdr_sz || ch.chunk_sz != 0)
+			/* Standard AOSP CRC chunk has 4-byte CRC32 payload (total_sz = 12 + 4);
+			 * also tolerate bare 12-byte header for tools omitting payload. */
+			if (ch.chunk_sz != 0 ||
+			    (ch.total_sz != sh.chunk_hdr_sz &&
+			     ch.total_sz != (uint32_t)sh.chunk_hdr_sz + 4U))
 				return "Bogus chunk size for crc chunk";
+			if (pos + ch.total_sz > sz)
+				return "CRC chunk extends past end of download";
 			break;
 
 		default:
@@ -722,7 +727,9 @@ int lp_fastboot_erase_if_logical(const char *arg)
 			span = part_size - off;
 		left = span;
 		while (left) {
-			uint32_t piece = left > LP_IO_CHUNK_MAX ? LP_IO_CHUNK_MAX : (uint32_t)left;
+			/* s_fill_buf is LP_BUF_SIZE (64 KiB): never pass LP_IO_CHUNK_MAX (1 MiB)
+			 * or 960 KiB past the buffer would be read and written into flash. */
+			uint32_t piece = left > LP_BUF_SIZE ? LP_BUF_SIZE : (uint32_t)left;
 
 			if (r == 0 && super_io_write(NULL, super_off + (span - left), s_fill_buf, piece)) {
 				fastboot_fail("logical partition erase failed");
@@ -755,7 +762,7 @@ static void cmd_resize_logical(const char *arg, void *data, unsigned sz)
 	int pidx, r;
 
 	(void)data; (void)sz;
-	if (parse_name_and_size(arg, name, sizeof(name), &size)) {
+	if (parse_name_and_size(arg, name, sizeof(name), &size) || size == 0) {
 		fastboot_fail("Invalid partition name and size");
 		return;
 	}
@@ -792,7 +799,8 @@ static void cmd_create_logical(const char *arg, void *data, unsigned sz)
 	int r;
 
 	(void)data; (void)sz;
-	if (parse_name_and_size(arg, name, sizeof(name), &size) || !valid_partition_name(name)) {
+	if (parse_name_and_size(arg, name, sizeof(name), &size) || size == 0 ||
+	    !valid_partition_name(name)) {
 		fastboot_fail("Invalid partition name and size");
 		return;
 	}
@@ -876,11 +884,30 @@ static void cmd_delete_logical(const char *arg, void *data, unsigned sz)
 /* fetch:<partition>[:<offset>[:<size>]]                                       */
 /* ------------------------------------------------------------------------- */
 
-static void send_stream_error(void)
+/* Send one raw frame with a bounded timeout so a host that stops reading (Ctrl+C)
+ * cannot hang the fetch loop forever on event_wait(). */
+static int fetch_usb_write(const void *buf, uint32_t len)
 {
-	/* Mid-stream failure: raw payload is half-sent, FAIL would corrupt stream. */
-	dprintf(CRITICAL, "[LP] fetch stream aborted\n");
-	fastboot_state = STATE_ERROR;
+	int wr;
+
+	if (fastboot_state == STATE_ERROR)
+		return -1;
+	wr = usb_write_with_timeout((void *)buf, len, (time_t)LP_FETCH_USB_TIMEOUT_MS);
+	return (wr == (int)len) ? 0 : -1;
+}
+
+static void fetch_end_session_clean(void)
+{
+	/*
+	 * End at STATE_COMPLETE and NEVER leave STATE_ERROR behind:
+	 * - non-AYANEO fastboot_command_loop() exits to offline on STATE_ERROR and then
+	 *   blocks on usb_online until USB re-enumeration (Ctrl+C used to force replug).
+	 * - loop tail sends "FAIL unknown reason" if state is still STATE_COMMAND.
+	 * On mid-stream abort this also guarantees no FAIL/OKAY text is appended to
+	 * half-sent raw payload bytes.
+	 */
+	fastboot_session_recover();
+	fastboot_no_reply();
 }
 
 static void cmd_fetch(const char *arg, void *data, unsigned sz)
@@ -981,13 +1008,11 @@ static void cmd_fetch(const char *arg, void *data, unsigned sz)
 		name, is_logical ? "logical" : "physical", (unsigned long long)offset,
 		(unsigned long long)size, (unsigned long long)part_size);
 
-	snprintf(dlen, sizeof(dlen), "%08x", (unsigned int)size);
-	fastboot_ack("DATA", dlen);
-	if (fastboot_state == STATE_ERROR)
-		return;
-
 	pos = offset;
 	remaining = size;
+	snprintf(dlen, sizeof(dlen), "DATA%08x", (unsigned int)size);
+	if (fetch_usb_write(dlen, (uint32_t)strlen(dlen)) != 0)
+		goto fail_mid;
 	while (remaining) {
 		uint32_t n = remaining > LP_BUF_SIZE ? LP_BUF_SIZE : (uint32_t)remaining;
 		uint32_t sent = 0;
@@ -1003,9 +1028,8 @@ static void cmd_fetch(const char *arg, void *data, unsigned sz)
 
 		while (sent < n) {
 			uint32_t w = (n - sent) > LP_USB_WRITE_CHUNK ? LP_USB_WRITE_CHUNK : (n - sent);
-			int wr = usb_write(s_io_buf + sent, w);
 
-			if (wr != (int)w)
+			if (fetch_usb_write(s_io_buf + sent, w) != 0)
 				goto fail_mid;
 			sent += w;
 		}
@@ -1014,14 +1038,15 @@ static void cmd_fetch(const char *arg, void *data, unsigned sz)
 	}
 
 	if (fastboot_state == STATE_ERROR)
-		return;
-	/* fastboot_ack("DATA", ...) moved state to STATE_COMPLETE; reopen to send OKAY. */
-	fastboot_state = STATE_COMMAND;
+		goto fail_mid;
 	fastboot_okay("");
+	fetch_end_session_clean();
 	return;
 
 fail_mid:
-	send_stream_error();
+	dprintf(ALWAYS, "[LP] fetch stream aborted at off=0x%llx rem=0x%llx (recovering session)\n",
+		(unsigned long long)pos, (unsigned long long)remaining);
+	fetch_end_session_clean();
 }
 
 /* ------------------------------------------------------------------------- */
@@ -1058,6 +1083,10 @@ int lp_fastboot_getvar(const char *arg)
 	if (!strncmp(arg, "has-slot:", 9)) {
 		const char *base = arg + 9;
 
+		if (name_has_explicit_suffix(base)) {
+			fastboot_okay("no");
+			return 1;
+		}
 		if (logical_has_slot_base(base)) {
 			fastboot_okay("yes");
 			return 1;

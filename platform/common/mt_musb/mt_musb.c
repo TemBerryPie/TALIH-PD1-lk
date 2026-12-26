@@ -1775,6 +1775,7 @@ struct udc_request *udc_request_alloc(void)
 		panic("%s cannot allocate memory!\n", __func__);
 	req->buf = NULL;
 	req->length = 0;
+	req->cmd_read = 0;
 	return req;
 }
 

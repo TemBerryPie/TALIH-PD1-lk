@@ -2073,6 +2073,7 @@ struct udc_request *udc_request_alloc(void)
 	req = malloc(sizeof(*req));
 	req->buf = NULL;
 	req->length = 0;
+	req->cmd_read = 0;
 	return req;
 }
 
