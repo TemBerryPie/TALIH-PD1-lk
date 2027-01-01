@@ -26,6 +26,11 @@ OBJS += \
 	$(LOCAL_DIR)/bootargs.o \
 	$(LOCAL_DIR)/fdt_op.o
 
+ifeq ($(TARGET),tb8788p1_64_wifi)
+DEFINES += TALIH_FASTBOOT_UI
+OBJS += $(LOCAL_DIR)/fastboot_ui.o
+endif
+
 ifeq ($(strip $(TALIH_LP_SUPPORT)),yes)
 INCLUDES += -I$(LK_TOP_DIR)/lib/lp_lite
 endif

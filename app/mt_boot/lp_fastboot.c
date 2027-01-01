@@ -29,6 +29,7 @@
 #include "fastboot.h"
 #include "sparse_format.h"
 #include "lp_fastboot.h"
+#include "fastboot_ui.h"
 #include <lp_lite.h>
 
 /* Advertised max chunk per `fetch:` request. expdb (20 MiB) fits in one shot. */
@@ -436,7 +437,7 @@ static int logical_has_slot_base(const char *base)
 /* Writes `len` bytes at logical partition offset `off` across its extents. */
 static int write_logical_bytes(const struct lp_partition *p, uint64_t off,
 			       const uint8_t *buf, uint64_t len,
-			       uint64_t *prog_acc)
+			       uint64_t *prog_acc, uint64_t total)
 {
 	while (len) {
 		uint64_t super_off = 0, span = 0;
@@ -446,6 +447,8 @@ static int write_logical_bytes(const struct lp_partition *p, uint64_t off,
 			return -1;
 		if (span > len)
 			span = len;
+		if (span > LP_IO_CHUNK_MAX)
+			span = LP_IO_CHUNK_MAX;
 		/* ZERO extents have no backing storage; only LINEAR extents are written. */
 		if (r == 0) {
 			if (super_io_write(NULL, super_off, buf, span))
@@ -460,6 +463,7 @@ static int write_logical_bytes(const struct lp_partition *p, uint64_t off,
 			}
 		}
 		off += span;
+		fb_ui_progress(off, total);
 		buf += span;
 		len -= span;
 	}
@@ -533,7 +537,7 @@ static const char *flash_sparse_logical(const struct lp_partition *p, uint64_t p
 			if (out_pos + chunk_bytes > part_size || out_pos + chunk_bytes > total_bytes_cap)
 				return "sparse raw chunk exceeds logical partition";
 			if (p && write_logical_bytes(p, out_pos, data + (size_t)pos + sh.chunk_hdr_sz,
-						chunk_bytes, &prog_acc))
+						chunk_bytes, &prog_acc, total_bytes_cap))
 				return "logical partition raw write failed";
 			break;
 
@@ -556,7 +560,7 @@ static const char *flash_sparse_logical(const struct lp_partition *p, uint64_t p
 			while (rem) {
 				uint32_t piece = rem > LP_BUF_SIZE ? LP_BUF_SIZE : (uint32_t)rem;
 
-				if (write_logical_bytes(p, wpos, s_fill_buf, piece, &prog_acc))
+				if (write_logical_bytes(p, wpos, s_fill_buf, piece, &prog_acc, total_bytes_cap))
 					return "logical partition fill write failed";
 				wpos += piece;
 				rem -= piece;
@@ -687,7 +691,7 @@ static void flash_logical_partition(void *data, uint32_t sz, uint32_t mslot, int
 
 		if (image_size > part_size) {
 			err = "image exceeds logical partition size";
-		} else if (write_logical_bytes(p, 0, (const uint8_t *)data, sz, &prog_acc) != 0) {
+		} else if (write_logical_bytes(p, 0, (const uint8_t *)data, sz, &prog_acc, sz) != 0) {
 			err = "logical partition raw write failed";
 		}
 	}
@@ -754,6 +758,7 @@ int lp_fastboot_erase_if_logical(const char *arg)
 				return 1;
 			}
 			left -= piece;
+			fb_ui_progress(off + span - left, part_size);
 			if (prog_acc + piece >= LP_INFO_STEP) {
 				prog_acc = 0;
 				fastboot_info("erasing logical partition...");
@@ -1077,6 +1082,8 @@ static void cmd_fetch(const char *arg, void *data, unsigned sz)
 		}
 		pos += n;
 		remaining -= n;
+		if (!((pos - offset) % LP_HOST_READ_SIZE))
+			fb_ui_progress(pos - offset, size);
 	}
 
 	if (fastboot_state == STATE_ERROR)

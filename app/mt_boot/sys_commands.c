@@ -59,6 +59,7 @@
 #include <platform/mt_disp_drv.h>
 #include "fastboot.h"
 #include "lp_fastboot.h"
+#include "fastboot_ui.h"
 #include "sys_commands.h"
 #include <mt_scp_if.h>
 #include <log_store_lk.h>
@@ -603,6 +604,26 @@ void cmd_getvar(const char *arg, void *data, unsigned sz)
 	}
 	fastboot_fail("GetVar Variable Not found");
 }
+
+#ifdef TALIH_FASTBOOT_UI
+extern void mt_power_off(void);
+
+/* Local menu actions must not send a fastboot ACK to an idle host. */
+void fb_ui_execute(enum fb_ui_action action)
+{
+	if (action < FB_UI_START || action > FB_UI_POWER_OFF)
+		return;
+	fastboot_state = STATE_OFFLINE;
+	udc_stop();
+	msleep(200);
+	talih_clear_boot_flags(action == FB_UI_RESTART);
+	Set_RTC_Recovery_Mode(action == FB_UI_RECOVERY);
+	if (action == FB_UI_POWER_OFF)
+		mt_power_off();
+	else
+		mtk_arch_reset(1);
+}
+#endif
 
 void cmd_reboot(const char *arg, void *data, unsigned sz)
 {

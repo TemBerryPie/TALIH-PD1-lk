@@ -1,0 +1,30 @@
+#ifndef TALIH_FASTBOOT_UI_H
+#define TALIH_FASTBOOT_UI_H
+
+#include <stdint.h>
+
+enum fb_ui_action {
+	FB_UI_NONE,
+	FB_UI_START,
+	FB_UI_RECOVERY,
+	FB_UI_RESTART,
+	FB_UI_POWER_OFF,
+};
+
+#ifdef TALIH_FASTBOOT_UI
+void fb_ui_init(void);
+void fb_ui_usb(int online);
+enum fb_ui_action fb_ui_poll(void);
+void fb_ui_execute(enum fb_ui_action action);
+void fb_ui_begin(const char *command);
+void fb_ui_progress(uint64_t done, uint64_t total);
+void fb_ui_end(int success, const char *message);
+#else
+#define fb_ui_init() ((void)0)
+#define fb_ui_usb(online) ((void)0)
+#define fb_ui_begin(command) ((void)0)
+#define fb_ui_progress(done, total) ((void)0)
+#define fb_ui_end(success, message) ((void)0)
+#endif
+
+#endif

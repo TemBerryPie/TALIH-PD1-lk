@@ -56,6 +56,7 @@ extern int get_off_mode_charge_status(void);  // FIXME!!! #include <xxx.h>      
 #include "dl_commands.h"
 #include "fastboot.h"
 #include "lp_fastboot.h"
+#include "fastboot_ui.h"
 #ifdef MTK_GPT_SCHEME_SUPPORT
 #include <platform/partition.h>
 #else
@@ -206,6 +207,30 @@ const char *fastboot_get_var(const char *name)
 	return "";
 }
 
+#ifdef TALIH_FASTBOOT_UI
+/* Poll keys without tearing down and rearming RX every 50 ms. */
+static status_t wait_for_command(struct udc_request *ur)
+{
+	unsigned retries = 60;
+	while (retries--) {
+		status_t ret = event_wait_timeout(&txn_done, 50);
+		enum fb_ui_action action;
+
+		if (ret != ERR_TIMED_OUT)
+			return ret;
+		action = fb_ui_poll();
+		if (action != FB_UI_NONE) {
+			if (event_wait_timeout(&txn_done, 0) == NO_ERROR)
+				return NO_ERROR;
+			udc_request_cancel(out, ur);
+			fb_ui_execute(action);
+			return ERR_TIMED_OUT;
+		}
+	}
+	return ERR_TIMED_OUT;
+}
+#endif
+
 static int usb_read_common(void *_buf, unsigned len, int is_cmd)
 {
 	int r;
@@ -227,11 +252,21 @@ static int usb_read_common(void *_buf, unsigned len, int is_cmd)
 			/* Only idle command reads survive a bus reconfiguration. */
 			if (!is_cmd)
 				return -1;
+#ifdef TALIH_FASTBOOT_UI
+			fb_ui_execute(fb_ui_poll());
+			thread_sleep(50);
+#else
 			thread_sleep(2);
+#endif
 			continue;
 		}
 		/* Never retry a partially consumed download as a fresh transfer. */
-		ret = event_wait_timeout(&txn_done, (time_t)3000);
+#ifdef TALIH_FASTBOOT_UI
+		if (is_cmd)
+			ret = wait_for_command(ur);
+		else
+#endif
+			ret = event_wait_timeout(&txn_done, (time_t)3000);
 		if (ret != NO_ERROR) {
 			udc_request_cancel(out, ur);
 			enter_critical_section();
@@ -252,6 +287,8 @@ static int usb_read_common(void *_buf, unsigned len, int is_cmd)
 		count += ur->length;
 		buf += ur->length;
 		len -= ur->length;
+		if (!is_cmd && !(count & 0x3ffff))
+			fb_ui_progress(count, count + len);
 
 		/* short transfer? */
 		if (ur->length != xfer) break;
@@ -438,8 +475,10 @@ void fastboot_ack(const char *code, const char *reason)
 	snprintf(response, MAX_RSP_SIZE, "%s%s", code, reason);
 	fastboot_state = STATE_COMPLETE;
 
-	usb_write_with_timeout(response, strlen(response), USB_CMD_TIMEOUT);
-
+	if (usb_write_with_timeout(response, strlen(response), USB_CMD_TIMEOUT) < 0)
+		fb_ui_end(0, "USB disconnected");
+	else
+		fb_ui_end(!strcmp(code, "OKAY"), reason);
 }
 
 void fastboot_info(const char *reason)
@@ -478,6 +517,7 @@ void fastboot_okay(const char *info)
  * queued earlier as this command's answer, which brings host and LK back in step. */
 void fastboot_no_reply(void)
 {
+	fb_ui_end(0, "Transfer interrupted");
 	if (fastboot_state == STATE_COMMAND)
 		fastboot_state = STATE_COMPLETE;
 }
@@ -545,6 +585,7 @@ again:
 		}
 		fails_in_row = 0;
 		buffer[r] = 0;
+		fb_ui_begin(buffer);
 		s_reply_dropped = 0;		/* a new command: its reply goes out in full */
 		dprintf(ALWAYS,"[fastboot: command buf]-[%s]-[len=%d]\n", buffer, r);
 		dprintf(ALWAYS,"[fastboot]-[download_base:0x%x]-[download_size:0x%x]\n",(unsigned int)download_base,(unsigned int)download_size);
@@ -582,6 +623,7 @@ again:
 						fastboot_fail("unknown reason");
 					}
 				}
+				fb_ui_end(0, "Command interrupted");
 				goto again;
 		}
 		dprintf(ALWAYS,"[unknown command]*[%s]*\n", buffer);
@@ -594,8 +636,14 @@ again:
 
 static int fastboot_handler(void *arg)
 {
+	fb_ui_init();
 	for (;;) {
+#ifdef TALIH_FASTBOOT_UI
+		while (event_wait_timeout(&usb_online, 50) == ERR_TIMED_OUT)
+			fb_ui_execute(fb_ui_poll());
+#else
 		event_wait(&usb_online);
+#endif
 		fastboot_command_loop();
 	}
 	return 0;
@@ -604,8 +652,10 @@ static int fastboot_handler(void *arg)
 static void fastboot_notify(struct udc_gadget *gadget, unsigned event)
 {
 	if (event == UDC_EVENT_ONLINE) {
+		fb_ui_usb(1);
 		event_signal(&usb_online, 0);
 	} else if (event == UDC_EVENT_OFFLINE) {
+		fb_ui_usb(0);
 		event_unsignal(&usb_online);
 	}
 }

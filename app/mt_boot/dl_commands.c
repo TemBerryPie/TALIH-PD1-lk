@@ -82,6 +82,7 @@ extern int read_gpt(part_t *part);
 
 #include "fastboot.h"
 #include "lp_fastboot.h"
+#include "fastboot_ui.h"
 #include "mt_pmic.h"
 #include "blockheader.h"
 
@@ -110,8 +111,9 @@ extern unsigned fastboot_state;
 
 #define ROUND_TO_PAGE(x,y) (((x) + (y)) & (~(y)))
 #define INVALID_PTN -1
-//For test: Display info on boot screen
+#ifndef TALIH_FASTBOOT_UI
 #define DISPLAY_INFO_ON_LCM
+#endif
 #if (defined(MTK_UFS_SUPPORT) || defined(MTK_EMMC_SUPPORT))  //use another macro.
 #define EMMC_TYPE
 #else
@@ -224,6 +226,7 @@ static void display_info(const char* msg)
 
 void display_progress(const char* msg_prefix, unsigned size, unsigned totle_size)
 {
+	fb_ui_progress(size, totle_size);
 #if defined(DISPLAY_INFO_ON_LCM)
 	unsigned vel = 0;
 	u64 prog = 0;
