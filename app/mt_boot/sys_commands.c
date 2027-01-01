@@ -422,6 +422,19 @@ void cmd_oem_p2u(const char *arg, void *data, unsigned sz)
 	fastboot_okay("");
 }
 
+/* The host already received OKAY. Local actions do their own countdown. */
+static void reboot_delay(enum fb_ui_action action)
+{
+	udc_stop();
+#ifdef TALIH_FASTBOOT_UI
+	fb_ui_usb(0);
+	fb_ui_reboot_countdown(action);
+#else
+	(void)action;
+	msleep(800);
+#endif
+}
+
 void cmd_reboot_recovery(const char *arg, void *data, unsigned sz)
 {
 	extern void Set_RTC_Recovery_Mode(bool flag)__attribute__((weak));
@@ -429,6 +442,9 @@ void cmd_reboot_recovery(const char *arg, void *data, unsigned sz)
 	if (Set_RTC_Recovery_Mode) {
 		Set_RTC_Recovery_Mode(1);
 		fastboot_okay("");
+#ifdef TALIH_FASTBOOT_UI
+		reboot_delay(FB_UI_RECOVERY);
+#endif
 		mtk_arch_reset(1); //bypass pwr key when reboot
 	} else
 		fastboot_fail("Not support this function (need RTC porting)");
@@ -442,8 +458,7 @@ void cmd_reboot_fastboot(const char *arg, void *data, unsigned sz)
 	 * consumes, the same way as `fastboot reboot-bootloader`. */
 	dprintf(INFO, "rebooting the device to fastboot (RTC bit13)\n");
 	fastboot_okay("");
-	udc_stop();
-	msleep(800);
+	reboot_delay(FB_UI_RESTART);
 	talih_clear_boot_flags(true);
 	mtk_arch_reset(1); //bypass pwr key when reboot
 #else
@@ -577,6 +592,9 @@ void cmd_oem_usb2jtag(const char *arg, void *data, unsigned sz)
 	}
 	fastboot_info("rebooting device for usb2jtag support..\n");
 	fastboot_okay("");
+#ifdef TALIH_FASTBOOT_UI
+	reboot_delay(FB_UI_START);
+#endif
 	mtk_arch_reset(1);
 }
 #endif
@@ -636,8 +654,7 @@ void cmd_reboot(const char *arg, void *data, unsigned sz)
 	}
 #endif
 	// Dis-connect USB before hardware reset for avoiding PC HOST was not synced.
-	udc_stop();
-	msleep(800);
+	reboot_delay(FB_UI_START);
 #if defined(TALIH_PD1)
 	talih_clear_boot_flags(false);
 #endif
@@ -651,8 +668,7 @@ void cmd_reboot_bootloader(const char *arg, void *data, unsigned sz)
 	fastboot_okay("");
 
 	// Dis-connect USB before hardware reset for avoiding PC HOST was not synced.
-	udc_stop();
-	msleep(800);
+	reboot_delay(FB_UI_RESTART);
 
 #if defined(TALIH_PD1)
 	talih_clear_boot_flags(true);

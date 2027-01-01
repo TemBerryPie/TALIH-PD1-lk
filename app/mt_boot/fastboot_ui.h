@@ -16,6 +16,7 @@ void fb_ui_init(void);
 void fb_ui_usb(int online);
 enum fb_ui_action fb_ui_poll(void);
 void fb_ui_execute(enum fb_ui_action action);
+void fb_ui_reboot_countdown(enum fb_ui_action action);
 void fb_ui_begin(const char *command);
 void fb_ui_progress(uint64_t done, uint64_t total);
 void fb_ui_end(int success, const char *message);

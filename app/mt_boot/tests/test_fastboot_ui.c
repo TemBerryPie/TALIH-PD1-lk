@@ -10,6 +10,7 @@ static unsigned mock_keys;
 static uint32_t now;
 static const char *mock_slot = "a";
 static uint32_t current_time(void) { return now; }
+static void thread_sleep(unsigned ms) { now += ms; }
 static const char *fastboot_get_var(const char *name)
 {
 	assert(!strcmp(name, "current-slot"));
@@ -71,19 +72,20 @@ int main(int argc, char **argv)
 	key(0);
 	assert(selected == 0);
 	key(KEY_POWER);
-	assert(sample(KEY_POWER, 900) == FB_UI_NONE && !confirming);
+	assert(sample(KEY_POWER, 2999) == FB_UI_NONE && !confirming);
+	assert(holding);
 	key(0);
 	key(KEY_POWER);
-	assert(sample(KEY_POWER, 1050) == FB_UI_NONE && confirming);
+	assert(sample(KEY_POWER, 3000) == FB_UI_NONE && confirming);
 	key(KEY_POWER | KEY_DOWN);
 	key(0);
 	assert(!confirming);
 	key(KEY_DOWN);
 	key(0);
 	key(KEY_POWER);
-	assert(sample(KEY_POWER, 1050) == FB_UI_NONE && confirming);
+	assert(sample(KEY_POWER, 1050) == FB_UI_NONE && holding && !confirming);
 	fb_ui_begin("fetch:system_a:0:0x2000000");
-	assert(active && !confirming && !armed);
+	assert(active && !confirming && !holding && !armed);
 	assert(sample(KEY_POWER, 2000) == FB_UI_NONE);
 	fb_ui_progress(18 << 20, 32 << 20);
 	assert(percent == 56);
@@ -111,9 +113,22 @@ int main(int argc, char **argv)
 	assert(!armed);
 	key(0);
 	key(KEY_POWER);
-	assert(sample(KEY_POWER, 1100) == FB_UI_NONE);
+	for (unsigned i = 0; i <= 30; i++) {
+		char path[256];
+		assert(sample(KEY_POWER, i ? 100 : 0) == FB_UI_NONE);
+		assert(confirming == (i == 30));
+		if (argc > 3) {
+			snprintf(path, sizeof(path), "%s%02u.raw", argv[3], i);
+			preview(path);
+		}
+	}
 	assert(sample(0, 50) == FB_UI_NONE);
 	assert(sample(0, 50) == FB_UI_RECOVERY);
+	for (int action = FB_UI_START; action <= FB_UI_RESTART; ++action) {
+		uint32_t start = now = UINT32_MAX - 1500;
+		fb_ui_reboot_countdown(action);
+		assert(now - start == 3000 && last_step == 30);
+	}
 	assert(frame[0] == guard && frame[sizeof(frame) / sizeof(*frame) - 1] == guard);
 	puts("PASS: rotation, bounds, USB, progress, debounce, menu interlock and release confirmation");
 	return 0;
