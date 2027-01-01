@@ -187,7 +187,7 @@ int partition_get_index(const char *name)
 		return 0;
 	if (!strcmp(name, "expdb"))
 		return 1;
-	if (!strcmp(name, "boot_a"))
+	if (!strcmp(name, "boot_a") || !strcmp(name, "boot"))
 		return 2;
 	return -1;
 }
@@ -260,9 +260,16 @@ int usb_write(void *buf, unsigned len)
 
 /* Mirrors fastboot.c usb_write_with_timeout: timeout cancels request and returns -1
  * without STATE_ERROR (host stopped reading), txn error sets STATE_ERROR. */
+static int g_slow_frames, g_fast_frames;
+
 int usb_write_with_timeout(void *buf, unsigned len, time_t timeout)
 {
-	(void)timeout;
+	if (len == 16384) {
+		if (timeout == 1500)
+			g_slow_frames++;
+		if (timeout == 12)
+			g_fast_frames++;
+	}
 	if (fastboot_state == STATE_ERROR)
 		return -1;
 	if (g_timeout_usb_at_msg >= 0 && g_nmsg >= g_timeout_usb_at_msg) {
@@ -271,6 +278,11 @@ int usb_write_with_timeout(void *buf, unsigned len, time_t timeout)
 	}
 	return record_usb_frame(buf, len);
 }
+
+/* Fetch host-abort watcher (implemented in mt_ssusb.c on device): never aborts on the host. */
+void mt_ssusb_fetch_rx_watch_start(void) {}
+void mt_ssusb_fetch_rx_watch_stop(void) {}
+int mt_ssusb_fetch_rx_watch_aborted(void) { return 0; }
 
 void fastboot_no_reply(void)
 {
@@ -826,6 +838,8 @@ int main(int argc, char **argv)
 
 		(void)olen;
 		CHECK(p != NULL, "fetch full 20MiB expdb");
+		CHECK(g_slow_frames == 20 && g_fast_frames == 20 * 63,
+		      "one host write window per MiB, fast deadline for remaining frames");
 		if (p) {
 			for (i = 0; i < EXPDB_SIZE; i++) {
 				if (p[i] != expdb_byte(i)) { bad = 1; break; }
@@ -938,6 +952,33 @@ int main(int argc, char **argv)
 	/* Verify slot 0 now resolves system_a from slot-2 layout (2,125,596 KiB). */
 	CHECK(getvar_partition_size("system_a") == 2125596ULL * 1024, "mock slot 0 now uses clean layout");
 
+	CHECK(host_expect_fail("create-logical-partition:super:4096"), "protect super");
+	CHECK(host_expect_fail("create-logical-partition:expdb_a:4096"), "protect GPT base");
+	CHECK(host_expect_fail("create-logical-partition:boot_a:4096"), "protect physical slot");
+	CHECK(host_expect_fail("create-logical-partition:boot:4096"), "protect physical alias");
+	{
+		struct lp_io io = mock_lp_io();
+		struct lp_geometry g;
+		struct lp_metadata md;
+
+		lp_geometry_read(&io, &g);
+		CHECK(!lp_metadata_read(&io, &g, 2, &md) && !lp_metadata_write(&io, &g, 1, &md),
+		      "prepare mock slot b");
+		wire_create("probe_b", 4096);
+		CHECK(getvar_partition_size("probe_b") == 4096 && !getvar_is_logical("probe"),
+		      "explicit b visible only in b");
+		CHECK(!lp_metadata_read(&io, &g, 0, &md) && !lp_find_partition(&md, "probe_b"),
+		      "slot a unchanged by explicit b create");
+		wire_delete("probe_b");
+		CHECK(!getvar_is_logical("probe_b"), "explicit b deleted");
+		CHECK(!lp_metadata_read(&io, &g, 1, &md), "reload slot b");
+		md.num_block_devices = 2;
+		md.block_devices[1] = md.block_devices[0];
+		CHECK(!lp_metadata_write(&io, &g, 1, &md) && !getvar_is_logical("system_b"),
+		      "reject multi-device super");
+		CHECK(!lp_metadata_read(&io, &g, 2, &md) && !lp_metadata_write(&io, &g, 1, &md),
+		      "restore single-device mock");
+	}
 	wire_create("frag", 2ULL * 1024 * 1024);
 	wire_create("blocker", 6ULL * 1024 * 1024);
 	wire_resize("frag", 10ULL * 1024 * 1024);
@@ -1033,6 +1074,27 @@ int main(int argc, char **argv)
 		CHECK(host_expect_fail("flash:sparse_err"), "malformed sparse total_sz rejected FAIL");
 		g_download_base = NULL; g_download_size = 0;
 		free(sp);
+	}
+	{
+		struct sw w;
+		uint32_t ssz;
+		uint8_t *sp, *before, *after;
+
+		before = fetch_bytes("sparse_err", 0, 4096);
+		sw_init(&w, 4096, 8192, 28);
+		sw_fill(&w, 0xcafef00d, 1);
+		sw_skip(&w, 8191);
+		sp = sw_finish(&w, &ssz);
+		g_download_base = sp;
+		g_download_size = ssz - 1;
+		CHECK(host_expect_fail("flash:sparse_err"), "late truncation rejected");
+		g_download_size = 8;
+		CHECK(host_expect_fail("flash:sparse_err"), "short header not treated as raw");
+		g_download_base = NULL; g_download_size = 0;
+		CHECK(getvar_partition_size("sparse_err") == 16ULL * 1024 * 1024, "no resize on invalid sparse");
+		after = fetch_bytes("sparse_err", 0, 4096);
+		CHECK(before && after && !memcmp(before, after, 4096), "no partial fill on invalid sparse");
+		free(sp); free(before); free(after);
 	}
 	wire_delete("sparse_err");
 

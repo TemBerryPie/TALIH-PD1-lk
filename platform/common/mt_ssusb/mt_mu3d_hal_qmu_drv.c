@@ -529,6 +529,7 @@ void mu3d_hal_resume_qmu(int q_ep_num, u8 dir)
  * mu3d_hal_prepare_tx_gpd - prepare tx gpd/bd
  * @args - arg1: gpd address, arg2: data buffer address, arg3: data length, arg4: ep number, arg5: with bd or not, arg6: write hwo bit or not,  arg7: write ioc bit or not
  */
+
 struct tgpd* mu3d_hal_prepare_tx_gpd(struct tgpd *gpd, u8 *pbuf, u32 data_len, u8 ep_num, u8 _is_bdp, u8 ishwo, u8 ioc, u8 bps, u8 zlp)
 {
 	u32     offset;
@@ -944,26 +945,21 @@ void mu3d_hal_start_qmu(int q_ep_num, u8 dir)
  * mu3d_hal_stop_qmu - stop qmu function (after qmu stop, fifo should be flushed)
  * @args - arg1: ep number, arg2: dir
  */
-void mu3d_hal_stop_qmu(int q_ep_num, u8 dir)
+int mu3d_hal_stop_qmu(int q_ep_num, u8 dir)
 {
-	DBG_I("%s\n", __func__);
-	if (dir == USB_DIR_IN) {
-		if (!(readl(U3D_TXQCSR(q_ep_num)) & (QMU_Q_ACTIVE))) {
-			DBG_I("Tx %d inActive Now!\n", q_ep_num);
-			return;
+	u32 csr = dir == USB_DIR_IN ? U3D_TXQCSR(q_ep_num) : U3D_RXQCSR(q_ep_num);
+	u32 guard = 1000000U;
+
+	if (!(readl(csr) & QMU_Q_ACTIVE))
+		return 0;
+	writel(QMU_Q_STOP, csr);
+	while (readl(csr) & QMU_Q_ACTIVE) {
+		if (!--guard) {
+			DBG_C("QMU stop timed out: ep %d dir %x\n", q_ep_num, dir);
+			return -1;
 		}
-		writel(QMU_Q_STOP, U3D_TXQCSR(q_ep_num));
-		while ((readl(U3D_TXQCSR(q_ep_num)) & (QMU_Q_ACTIVE)));
-		DBG_I("Tx %d stop Now!\n", q_ep_num);
-	} else if (dir == USB_DIR_OUT) {
-		if (!(readl(U3D_RXQCSR(q_ep_num)) & QMU_Q_ACTIVE)) {
-			DBG_I("Rx %d inActive Now!\n", q_ep_num);
-			return;
-		}
-		writel(QMU_Q_STOP, U3D_RXQCSR(q_ep_num));
-		while ((readl(U3D_RXQCSR(q_ep_num)) & (QMU_Q_ACTIVE)));
-		DBG_I("Rx %d stop Now!\n", q_ep_num);
 	}
+	return 0;
 }
 
 /*
@@ -1021,6 +1017,57 @@ void mu3d_hal_restart_qmu_ep(int q_ep_num,  u8 dir)
 }
 
 /*
+ * mu3d_hal_reset_qmu_queue - clean reset of one endpoint's QMU ring after an aborted transfer
+ * mu3d_hal_flush_qmu leaves mid-ring GPD pointers behind (broken pnext/end alignment).
+ * Stop QMU DMA, restore the whole GPD ring to the exact post-init_qmu idle state and start QMU
+ * cleanly from QSAR. Both QSAR and hardware QCPR are set to head explicitly so hardware and
+ * software start from the exact same GPD. Does NOT pulse U3D_EP_RST itself (callers that want
+ * FIFO flush / toggle reset / QCPR reset do mu3d_hal_reset_qmu_ep before calling this, and handle
+ * data toggle alignment separately).
+ */
+int mu3d_hal_reset_qmu_queue(int q_ep_num, u8 dir)
+{
+	u8 udir;
+
+	if (q_ep_num <= 0 || q_ep_num > MAX_QMU_EP)
+		return -1;
+	udir = (dir == USB_DIR_IN) ? USB_DIR_IN : USB_DIR_OUT;
+
+	if (mu3d_hal_stop_qmu(q_ep_num, udir))
+		return -1;
+	free_gpd(udir, q_ep_num);
+
+	if (udir == USB_DIR_OUT) {
+		rx_gpd_list[q_ep_num].pnext = rx_gpd_list[q_ep_num].pstart;
+		rx_gpd_end[q_ep_num] = rx_gpd_last[q_ep_num] = rx_gpd_head[q_ep_num];
+		gpd_ptr_align(USB_DIR_OUT, q_ep_num, rx_gpd_end[q_ep_num]);
+		arch_clean_invalidate_cache_range((addr_t)rx_gpd_head[q_ep_num], MAX_GPD_NUM * sizeof(struct tgpd));
+#if defined(SUPPORT_VA)
+		writel(mu3d_hal_gpd_virt_to_phys(rx_gpd_head[q_ep_num], USB_DIR_OUT, q_ep_num), U3D_RXQSAR(q_ep_num));
+		writel(mu3d_hal_gpd_virt_to_phys(rx_gpd_head[q_ep_num], USB_DIR_OUT, q_ep_num), U3D_RXQCPR(q_ep_num));
+#else
+		writel((u32)rx_gpd_head[q_ep_num], U3D_RXQSAR(q_ep_num));
+		writel((u32)rx_gpd_head[q_ep_num], U3D_RXQCPR(q_ep_num));
+#endif
+	} else {
+		tx_gpd_list[q_ep_num].pnext = tx_gpd_list[q_ep_num].pstart;
+		tx_gpd_end[q_ep_num] = tx_gpd_last[q_ep_num] = tx_gpd_head[q_ep_num];
+		gpd_ptr_align(USB_DIR_IN, q_ep_num, tx_gpd_end[q_ep_num]);
+		arch_clean_invalidate_cache_range((addr_t)tx_gpd_head[q_ep_num], MAX_GPD_NUM * sizeof(struct tgpd));
+#if defined(SUPPORT_VA)
+		writel(mu3d_hal_gpd_virt_to_phys(tx_gpd_head[q_ep_num], USB_DIR_IN, q_ep_num), U3D_TXQSAR(q_ep_num));
+		writel(mu3d_hal_gpd_virt_to_phys(tx_gpd_head[q_ep_num], USB_DIR_IN, q_ep_num), U3D_TXQCPR(q_ep_num));
+#else
+		writel((u32)tx_gpd_head[q_ep_num], U3D_TXQSAR(q_ep_num));
+		writel((u32)tx_gpd_head[q_ep_num], U3D_TXQCPR(q_ep_num));
+#endif
+	}
+
+	mu3d_hal_start_qmu(q_ep_num, udir);
+	return 0;
+}
+
+/*
  * flush_qmu - stop qmu and align qmu start ptr t0 current ptr
  * @args - arg1: ep number, arg2: dir
  */
@@ -1035,7 +1082,8 @@ void mu3d_hal_flush_qmu(int q_ep_num,  u8 dir)
 
 	if (dir == USB_DIR_IN) {
 		urb = ept->tx_urb;
-		mu3d_hal_stop_qmu(q_ep_num, USB_DIR_IN);
+		if (mu3d_hal_stop_qmu(q_ep_num, USB_DIR_IN))
+			return;
 		gpd_current = (struct tgpd*)(readl(U3D_TXQCPR(q_ep_num)));
 
 		if (!gpd_current) {
@@ -1051,7 +1099,6 @@ void mu3d_hal_flush_qmu(int q_ep_num,  u8 dir)
 		gpd_ptr_align(dir, q_ep_num, tx_gpd_end[q_ep_num]);
 		free_gpd(dir, q_ep_num);
 
-
 		arch_clean_invalidate_cache_range((addr_t) tx_gpd_list[q_ep_num].pstart, MAX_GPD_NUM * sizeof(struct tgpd));
 #if defined(SUPPORT_VA)
 		writel(mu3d_hal_gpd_virt_to_phys(tx_gpd_last[q_ep_num], USB_DIR_IN, q_ep_num), U3D_TXQSAR(q_ep_num));
@@ -1062,7 +1109,8 @@ void mu3d_hal_flush_qmu(int q_ep_num,  u8 dir)
 		DBG_I("TxQ %d Flush Now!\n", q_ep_num);
 	} else if (dir == USB_DIR_OUT) {
 		urb = ept->rcv_urb;
-		mu3d_hal_stop_qmu(q_ep_num, USB_DIR_OUT);
+		if (mu3d_hal_stop_qmu(q_ep_num, USB_DIR_OUT))
+			return;
 		gpd_current = (struct tgpd *)(readl(U3D_RXQCPR(q_ep_num)));
 
 		if (!gpd_current) {

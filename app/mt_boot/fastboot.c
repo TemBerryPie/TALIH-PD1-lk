@@ -83,6 +83,7 @@ static unsigned char buffer[4096] __attribute__((aligned(64)));
 static char response[MAX_RSP_SIZE] __attribute__((aligned(64)));
 static struct udc_endpoint *in, *out;
 static struct udc_request *req;
+static struct udc_request *req_out;
 int txn_status;
 
 void *download_base;
@@ -211,45 +212,55 @@ static int usb_read_common(void *_buf, unsigned len, int is_cmd)
 	unsigned xfer;
 	unsigned char *buf = _buf;
 	int count = 0;
-
-	if (fastboot_state == STATE_ERROR)
-		goto oops;
+	status_t ret = NO_ERROR;
+	/* RX uses its own udc_request object, never shares with in-flight IN TX */
+	struct udc_request *ur = req_out ? req_out : req;
 
 	while (len > 0) {
 		xfer = (len > MAX_USBFS_BULK_SIZE) ? MAX_USBFS_BULK_SIZE : len;
-		req->cmd_read = is_cmd;
-		req->buf = buf;
-		req->length = xfer;
-		req->complete = req_complete;
-		r = udc_request_queue(out, req);
+		ur->cmd_read = is_cmd;
+		ur->buf = buf;
+		ur->length = xfer;
+		ur->complete = req_complete;
+		r = udc_request_queue(out, ur);
 		if (r < 0) {
-			dprintf(INFO, "usb_read() queue failed\n");
-			goto oops;
+			/* Only idle command reads survive a bus reconfiguration. */
+			if (!is_cmd)
+				return -1;
+			thread_sleep(2);
+			continue;
 		}
-		event_wait(&txn_done);
-
+		/* Never retry a partially consumed download as a fresh transfer. */
+		ret = event_wait_timeout(&txn_done, (time_t)3000);
+		if (ret != NO_ERROR) {
+			udc_request_cancel(out, ur);
+			enter_critical_section();
+			event_unsignal(&txn_done);
+			exit_critical_section();
+			ur->cmd_read = 0;
+			if (!is_cmd)
+				return -2;
+			continue;
+		}
 		if (txn_status < 0) {
-			dprintf(INFO, "usb_read() transaction failed\n");
-			goto oops;
+			/* Completed in error (e.g. host CLEAR_FEATURE or bus reset): handler already
+			 * detached out->req and cleaned/restarted RX QMU. Return soft -2, keep listening. */
+			ur->cmd_read = 0;
+			return -2;
 		}
 
-		count += req->length;
-		buf += req->length;
-		len -= req->length;
+		count += ur->length;
+		buf += ur->length;
+		len -= ur->length;
 
 		/* short transfer? */
-		if (req->length != xfer) break;
+		if (ur->length != xfer) break;
 		/* one command read consumes at most one RX GPD, never spill into the next command */
 		if (is_cmd) break;
 	}
 
-	req->cmd_read = 0;
+	ur->cmd_read = 0;
 	return count;
-
-oops:
-	req->cmd_read = 0;
-	fastboot_state = STATE_ERROR;
-	return -1;
 }
 
 int usb_read(void *_buf, unsigned len)
@@ -269,51 +280,69 @@ int usb_read_with_timeout(void *_buf, unsigned len, time_t timeout)
 	unsigned char *buf = _buf;
 	int count = 0;
 	status_t ret = NO_ERROR;
+	struct udc_request *ur = req_out ? req_out : req;
 
 	if (fastboot_state == STATE_ERROR)
-		goto oops;
+		fastboot_state = STATE_COMMAND;
 
 	while (len > 0) {
 		xfer = (len > MAX_USBFS_BULK_SIZE) ? MAX_USBFS_BULK_SIZE : len;
-		req->cmd_read = 0;
-		req->buf = buf;
-		req->length = xfer;
-		req->complete = req_complete;
-		r = udc_request_queue(out, req);
+		ur->cmd_read = 0;
+		ur->buf = buf;
+		ur->length = xfer;
+		ur->complete = req_complete;
+		r = udc_request_queue(out, ur);
 		if (r < 0) {
 			dprintf(INFO, "usb_read() queue failed\n");
-			goto oops;
+			return -1;
 		}
 		ret = event_wait_timeout(&txn_done, timeout);
-		if (ret != NO_ERROR) {
-			goto oops;
-		}
-		if (txn_status < 0) {
-			dprintf(INFO, "usb_read() transaction failed\n");
-			goto oops;
+		if (ret != NO_ERROR || txn_status < 0) {
+			udc_request_cancel(out, ur);
+			enter_critical_section();
+			event_unsignal(&txn_done);
+			exit_critical_section();
+			ur->cmd_read = 0;
+			return -1;
 		}
 
-		count += req->length;
-		buf += req->length;
-		len -= req->length;
+		count += ur->length;
+		buf += ur->length;
+		len -= ur->length;
 
 		/* short transfer? */
-		if (req->length != xfer) break;
+		if (ur->length != xfer) break;
 	}
 
 	return count;
-
-oops:
-	fastboot_state = STATE_ERROR;
-	return -1;
 }
 
-int usb_write(void *buf, unsigned len)
+#ifdef TALIH_PD1
+extern unsigned int gpt4_get_current_tick(void);
+extern unsigned int gpt4_tick2time_us(unsigned int tick);
+
+/* Poll only during fetch. QMU completion still arrives by IRQ, but timeout
+ * and early OUT both use the same cancellation path in the TX owner. */
+static status_t fetch_wait_tx(time_t timeout)
+{
+	unsigned int start = gpt4_get_current_tick();
+
+	do {
+		if (event_wait_timeout(&txn_done, 0) == NO_ERROR)
+			return NO_ERROR;
+		if (mt_ssusb_fetch_rx_watch_aborted())
+			break;
+	} while (gpt4_tick2time_us(gpt4_get_current_tick() - start) < timeout * 1000U);
+	return ERR_TIMED_OUT;
+}
+#endif
+
+/* Single IN bulk TX. Returns byte count sent, -1 on queue/transaction failure, or -2 on
+ * timeout (the queued request is then cancelled and TX FIFO flushed). */
+static int fastboot_tx_once(void *buf, unsigned len, time_t timeout, int bounded)
 {
 	int r;
-
-	if (fastboot_state == STATE_ERROR)
-		goto oops;
+	status_t ret = NO_ERROR;
 
 	req->cmd_read = 0;
 	req->buf = buf;
@@ -322,18 +351,50 @@ int usb_write(void *buf, unsigned len)
 	r = udc_request_queue(in, req);
 	if (r < 0) {
 		dprintf(INFO, "usb_write() queue failed\n");
-		goto oops;
+		return -1;
 	}
-	event_wait(&txn_done);
+	if (!bounded)
+		timeout = USB_CMD_TIMEOUT;
+#ifdef TALIH_PD1
+	if (mt_ssusb_fetch_rx_watch_active())
+		ret = fetch_wait_tx(timeout);
+	else
+#endif
+		ret = event_wait_timeout(&txn_done, timeout);
+	if (ret != NO_ERROR) {
+		udc_request_cancel(in, req);
+		enter_critical_section();
+		event_unsignal(&txn_done);
+		exit_critical_section();
+		return -2;
+	}
 	if (txn_status < 0) {
 		dprintf(INFO, "usb_write() transaction failed\n");
-		goto oops;
+		return -1;
 	}
-	return req->length;
+	return (int)req->length;
+}
 
-oops:
-	fastboot_state = STATE_ERROR;
-	return -1;
+/* After an IN timeout cancel flushes TX FIFO, device TX data toggle was reset to DATA0 while
+ * the host may still expect DATA1 on its pending IN read. Leading the next reply with one
+ * standalone short "INFO " frame aligns both cases with no leftover bytes:
+ * - host expected DATA0: it receives "INFO " first, loops to read the next reply chunk for
+ *   the real reply (standard fastboot INFO handling), and both toggles stay in step;
+ * - host expected DATA1: it ACKs and discards "INFO " (advancing device TX toggle to DATA1),
+ *   then accepts the real reply on DATA1 on that very same still-pending read. */
+static int fastboot_tx_kick_if_needed(void)
+{
+	static char s_kick_info[] = "INFO ";
+	if (mt_ssusb_tx_kick_take()) {
+		if (fastboot_tx_once(s_kick_info, 5, (time_t)USB_CMD_TIMEOUT, 1) < 0)
+			return -1;
+	}
+	return 0;
+}
+
+int usb_write(void *buf, unsigned len)
+{
+	return usb_write_with_timeout(buf, len, (time_t)USB_CMD_TIMEOUT);
 }
 
 /* set when a reply line found no host reading it: the rest of that reply's INFO lines are not
@@ -343,40 +404,26 @@ static int s_reply_dropped;
 int usb_write_with_timeout(void *buf, unsigned len, time_t timeout)
 {
 	int r;
-	status_t ret = NO_ERROR;
 
 	if (fastboot_state == STATE_ERROR)
-		goto oops;
+		fastboot_state = STATE_COMMAND;
 
-	req->cmd_read = 0;
-	req->buf = buf;
-	req->length = len;
-	req->complete = req_complete;
-	r = udc_request_queue(in, req);
-	if (r < 0) {
-		dprintf(INFO, "usb_write() queue failed\n");
-		goto oops;
-	}
-	ret = event_wait_timeout(&txn_done, timeout);
-	if (ret != NO_ERROR) {
-		/* host stopped reading: drop the transfer (the FIFO is flushed) so it is not delivered
-		 * to the next host, and drop the rest of this reply's INFO lines; the session itself
-		 * stays up, so the next command is read as usual instead of the loop ending until the
-		 * cable is plugged again */
-		udc_request_cancel(in, req);
+	if (fastboot_tx_kick_if_needed() != 0) {
 		s_reply_dropped = 1;
 		return -1;
 	}
-	if (txn_status < 0) {
-		dprintf(INFO, "usb_write() transaction failed\n");
-		goto oops;
-	}
-	return req->length;
 
-oops:
-	fastboot_state = STATE_ERROR;
-	return -1;
+	r = fastboot_tx_once(buf, len, timeout, 1);
+	if (r < 0) {
+		/* Host aborted/stopped reading or sent CLEAR_FEATURE (r == -2 timeout or
+		 * r == -1 transaction aborted). Drop remaining INFO lines of this reply and
+		 * keep the command loop listening instead of dropping to STATE_ERROR. */
+		s_reply_dropped = 1;
+		return -1;
+	}
+	return r;
 }
+
 
 void fastboot_ack(const char *code, const char *reason)
 {
@@ -452,45 +499,51 @@ static void fastboot_command_loop(void)
 {
 	struct fastboot_cmd *cmd;
 	int r;
-#ifdef AYANEO_GBA_SD
 	int fails_in_row = 0;
-#endif
 	dprintf(ALWAYS,"fastboot: processing commands\n");
 
 again:
-#ifdef AYANEO_GBA_SD
-	if (fastboot_state == STATE_ERROR && fails_in_row < 100) {	/* a reply's write failed */
-		extern unsigned int ayaneo_bb_uptime_ms(void);
-		fails_in_row++;
-		g_fb_fail_n++;
-		g_fb_fail_status = (unsigned)txn_status;
-		g_fb_fail_ms = ayaneo_bb_uptime_ms();
-		g_fb_fail_where = 2;			/* a write */
-		fastboot_state = STATE_COMMAND;
-		thread_sleep(50);
-	}
-#endif
-	while (fastboot_state != STATE_ERROR) {
+	while (1) {
+		/* Never strand the fastboot thread on a transient USB error: recover STATE_ERROR
+		 * locally and re-listen. Only give up after hundreds of consecutive unbroken
+		 * failures (many minutes of dead USB, e.g. cable unplugged). */
+		if (fastboot_state == STATE_ERROR) {
+			fails_in_row++;
+			g_fb_fail_n++;
+			g_fb_fail_status = (unsigned)txn_status;
+			g_fb_fail_where = 2;			/* a write */
+			fastboot_state = STATE_COMMAND;
+			if (fails_in_row > 200)
+				break;
+			thread_sleep(10);
+		}
 		memset(buffer, 0, sizeof(buffer));
 		/* Read variable-length fastboot commands (QMU completes command RX on short
 		 * USB packet via usb_read_cmd, not only on exact byte count). Leave room so
 		 * trailing NUL never touches adjacent cache lines. */
 		r = usb_read_cmd(buffer, sizeof(buffer) - 64);
-#ifdef AYANEO_GBA_SD
-		if (r < 0 && fails_in_row < 100) {
-			extern unsigned int ayaneo_bb_uptime_ms(void);
-			fails_in_row++;
+		if (r < 0) {
+			/* -2 = request cancelled (host CLEAR_FEATURE / bus reset): already
+			 * cleaned up by the handler. Treat as benign and keep listening;
+			 * never count it toward the dead-bus limit. */
 			g_fb_fail_n++;
 			g_fb_fail_status = (unsigned)txn_status;
-			g_fb_fail_ms = ayaneo_bb_uptime_ms();
 			g_fb_fail_where = 1;			/* a read */
-			fastboot_state = STATE_COMMAND;		/* and listen again */
-			thread_sleep(50);
+			fastboot_state = STATE_COMMAND;
+			if (r != -2) {
+				fails_in_row++;
+				if (fails_in_row > 200)
+					break;
+				thread_sleep(5);
+			}
 			continue;
 		}
-		if (r >= 0) fails_in_row = 0;
-#endif
-		if (r < 0) break; //no input command
+		if (r == 0) {
+			/* zero-length read: never treat as a command */
+			thread_sleep(2);
+			continue;
+		}
+		fails_in_row = 0;
 		buffer[r] = 0;
 		s_reply_dropped = 0;		/* a new command: its reply goes out in full */
 		dprintf(ALWAYS,"[fastboot: command buf]-[%s]-[len=%d]\n", buffer, r);
@@ -1028,6 +1081,12 @@ int fastboot_init(void *base, unsigned size)
 		ret = -3;
 		goto fail_alloc_req;
 	}
+	req_out = udc_request_alloc();
+	if (!req_out) {
+		ret = -3;
+		udc_request_free(req);
+		goto fail_alloc_req;
+	}
 
 	if (udc_register_gadget(&fastboot_gadget)) {
 		ret = -4;
@@ -1043,6 +1102,7 @@ int fastboot_init(void *base, unsigned size)
 	return 0;
 
 fail_udc_register:
+	udc_request_free(req_out);
 	udc_request_free(req);
 fail_alloc_req:
 	udc_endpoint_free(out);

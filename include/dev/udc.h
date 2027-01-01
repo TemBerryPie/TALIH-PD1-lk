@@ -46,6 +46,11 @@ struct udc_request *udc_request_alloc(void);
 void udc_request_free(struct udc_request *req);
 int udc_request_queue(struct udc_endpoint *ept, struct udc_request *req);
 int udc_request_cancel(struct udc_endpoint *ept, struct udc_request *req);
+int mt_ssusb_fetch_rx_watch_active(void);
+void mt_ssusb_fetch_rx_watch_start(void);
+void mt_ssusb_fetch_rx_watch_stop(void);
+int mt_ssusb_fetch_rx_watch_aborted(void);
+int mt_ssusb_tx_kick_take(void);
 
 #define UDC_TYPE_BULK_IN	1
 #define UDC_TYPE_BULK_OUT	2

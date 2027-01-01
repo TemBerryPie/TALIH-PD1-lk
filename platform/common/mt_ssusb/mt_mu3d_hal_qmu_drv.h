@@ -203,7 +203,7 @@ u32 tx_bd_offset[15];
 #endif
 
 EXTERN void mu3d_hal_resume_qmu(int q_ep_num,  u8 dir);
-EXTERN void mu3d_hal_stop_qmu(int q_ep_num,  u8 dir);
+EXTERN int mu3d_hal_stop_qmu(int q_ep_num, u8 dir);
 EXTERN struct tgpd* mu3d_hal_prepare_tx_gpd(struct tgpd* gpd, u8 *pBuf, u32 data_length, u8 ep_num, u8 _is_bdp, u8 isHWO,u8 ioc, u8 bps,u8 zlp);
 EXTERN struct tgpd* mu3d_hal_prepare_rx_gpd(struct tgpd* gpd, u8 *pBuf, u32 data_len, u8 ep_num, u8 _is_bdp, u8 isHWO, u8 ioc, u8 bps,u32 c_maxpktsz);
 EXTERN void mu3d_hal_insert_transfer_gpd(int ep_num,u8 dir, u8 *buf, u32 count, u8 isHWO, u8 ioc, u8 bps,u8 zlp, u32 c_maxpktsz);
@@ -211,7 +211,9 @@ EXTERN void mu3d_hal_alloc_qmu_mem(void);
 EXTERN void mu3d_hal_init_qmu(void);
 EXTERN void mu3d_hal_start_qmu(int q_ep_num, u8 dir);
 EXTERN void mu3d_hal_flush_qmu(int q_ep_num, u8 dir);
-EXTERN void mu3d_hal_restart_qmu(int q_ep_num, u8 dir);
+EXTERN void mu3d_hal_restart_qmu_ep(int q_ep_num, u8 dir);
+#define mu3d_hal_restart_qmu mu3d_hal_restart_qmu_ep
+EXTERN int mu3d_hal_reset_qmu_queue(int q_ep_num, u8 dir);
 EXTERN void mu3d_hal_reset_qmu_ep(int q_ep_num, u8 dir);
 EXTERN void mu3d_hal_send_stall(int q_ep_num, u8 dir);
 EXTERN u8 mu3d_hal_cal_checksum(u8 *data, int len);

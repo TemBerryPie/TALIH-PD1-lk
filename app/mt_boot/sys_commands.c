@@ -819,14 +819,16 @@ _cmd_boot_exit:
 void cmd_set_active(const char *arg, void *data, unsigned sz)
 {
 	if (!strcmp(arg, "a")) {
-		if (!set_active_slot(BOOTCTRL_SUFFIX_A))
+		if (!set_active_slot(BOOTCTRL_SUFFIX_A)) {
+			fastboot_update_var("current-slot", "a");
 			fastboot_okay("");
-		else
+		} else
 			fastboot_fail("set slot a failed!\n");
 	} else if (!strcmp(arg, "b")) {
-		if (!set_active_slot(BOOTCTRL_SUFFIX_B))
+		if (!set_active_slot(BOOTCTRL_SUFFIX_B)) {
+			fastboot_update_var("current-slot", "b");
 			fastboot_okay("");
-		else
+		} else
 			fastboot_fail("set slot b failed!\n");
 	} else
 		fastboot_fail("command parameter is not allowed!\n");

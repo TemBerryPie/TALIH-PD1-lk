@@ -645,6 +645,70 @@ static void test_data_preservation_and_isolation(void)
 	}
 }
 
+static void test_empty_growth(void)
+{
+	struct lp_geometry g;
+	struct lp_metadata md;
+	struct lp_partition *p, *empty, *other;
+	unsigned char pat[4096] = { 0x57 }, back[4096];
+
+	reset_disk();
+	lp_geometry_read(&io, &g);
+	CHECK(!lp_metadata_read(&io, &g, 2, &md), "empty growth fixture");
+	p = lp_add_partition(&md, "prefix", 0, 0);
+	CHECK(p && !lp_resize_partition(&md, p, 4096), "seed prefix");
+	empty = lp_add_partition(&md, "empty", 0, 0);
+	other = lp_add_partition(&md, "other", 0, 0);
+	CHECK(empty && other && !lp_resize_partition(&md, p, 8192), "grow across empty index");
+	CHECK(!lp_write_partition(&io, &md, p, 4096, pat, sizeof(pat)), "seed second extent");
+	CHECK(!lp_resize_partition(&md, empty, 12288), "grow first empty partition");
+	CHECK(lp_partition_size(&md, p) == 8192, "empty growth keeps prefix size");
+	/* An externally supplied empty partition can have an arbitrary in-range index. */
+	other->first_extent_index = p->first_extent_index + 1;
+	CHECK(!lp_resize_partition(&md, other, 4096), "grow second empty partition");
+	CHECK(!lp_resize_partition(&md, empty, 0) && !lp_resize_partition(&md, empty, 4096),
+	      "shrink to zero and regrow");
+	CHECK(!lp_remove_partition(&md, "empty"), "remove middle partition");
+	CHECK(!lp_read_partition(&io, &md, p, 4096, back, sizeof(back)) &&
+	      !memcmp(back, pat, sizeof(pat)), "second extent data preserved");
+	CHECK(!lp_metadata_write(&io, &g, 2, &md) && !lp_metadata_read(&io, &g, 2, &md) &&
+	      layout_is_sane(&md), "independent mappings survive reload");
+}
+
+static void test_invalid_mappings(void)
+{
+	struct lp_geometry g;
+	struct lp_metadata md;
+	uint64_t pri, bak;
+	unsigned int i;
+
+	reset_disk();
+	lp_geometry_read(&io, &g);
+	pri = lp_primary_metadata_offset(&g, 2);
+	bak = lp_backup_metadata_offset(&g, 2);
+	for (i = 0; i < 7; i++) {
+		reset_disk();
+		CHECK(!lp_metadata_read(&io, &g, 2, &md), "load fixture %u", i);
+		switch (i) {
+		case 0: md.extents[0].target_data = md.block_devices[0].first_logical_sector - 1; break;
+		case 1: md.extents[0].target_data = (uint64_t)-1; break;
+		case 2: md.extents[0].num_sectors = 0; break;
+		case 3: md.extents[1].target_data = md.extents[0].target_data; break;
+		case 4: md.block_devices[0].first_logical_sector = (bak + g.metadata_max_size) / LP_SECTOR_SIZE - 1; break;
+		case 5: md.partitions[1].first_extent_index = md.partitions[0].first_extent_index;
+			md.partitions[1].num_extents = 1; break;
+		case 6: md.num_block_devices = 0; break;
+		}
+		/* Serialize bad mappings with valid checksums on the mock disk. */
+		CHECK(!lp_metadata_write(&io, &g, 2, &md), "build malformed fixture %u", i);
+		CHECK(lp_metadata_read(&io, &g, 2, &md) == LP_ERR_FORMAT, "reject bad copies %u", i);
+		memcpy(disk + bak, orig + bak, g.metadata_max_size);
+		CHECK(!lp_metadata_read(&io, &g, 2, &md) && md.from_backup, "fallback %u", i);
+		CHECK(!lp_metadata_write(&io, &g, 2, &md) && !memcmp(disk + pri, disk + bak, 872),
+		      "repair bad primary %u", i);
+	}
+}
+
 int main(int argc, char **argv)
 {
 	FILE *f;
@@ -669,6 +733,8 @@ int main(int argc, char **argv)
 	test_add_remove();
 	test_io_through_extents();
 	test_recovery();
+	test_empty_growth();
+	test_invalid_mappings();
 	test_v1_0_format();
 	test_data_preservation_and_isolation();
 

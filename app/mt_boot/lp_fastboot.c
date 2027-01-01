@@ -21,6 +21,7 @@
 
 #include <part_interface.h>
 #include <storage_api.h>
+#include <dev/udc.h>
 #ifdef MTK_AB_OTA_UPDATER
 #include <bootctrl.h>
 #endif
@@ -35,7 +36,11 @@
 #define LP_IO_CHUNK_MAX          0x100000U   /* 1 MiB per storage_read/write */
 #define LP_BUF_SIZE              65536U      /* 64 KiB bounce/fill buffer */
 #define LP_USB_WRITE_CHUNK       16384U      /* match MAX_USBFS_BULK_SIZE (USB3 QMU < 63KB) */
-#define LP_FETCH_USB_TIMEOUT_MS  5000UL      /* max wait per fetch USB write (ms) */
+/* AOSP RunAndReadBuffer writes to disk between 1 MiB reads. Give the
+ * host extra time there, not on every in-flight 16 KiB transfer. */
+#define LP_HOST_READ_SIZE        0x100000U
+#define LP_FETCH_USB_TIMEOUT_MS  12UL
+#define LP_FETCH_DISK_WAIT_MS    1500UL
 #define LP_INFO_STEP             0x08000000ULL /* progress INFO every 128 MiB */
 
 static struct lp_io s_lp_io;
@@ -275,8 +280,8 @@ static int load_md(uint32_t slot)
 		s_md_valid = 0;
 		return r;
 	}
-	/* Sanity: extents and tables must stay inside the physical GPT super. */
-	if (s_md.num_block_devices == 0 ||
+	/* All I/O here targets a single physical GPT super. */
+	if (s_md.num_block_devices != 1 ||
 	    s_md.block_devices[0].size == 0 ||
 	    s_md.block_devices[0].size > s_super_size) {
 		s_md_valid = 0;
@@ -527,7 +532,7 @@ static const char *flash_sparse_logical(const struct lp_partition *p, uint64_t p
 				return "Bogus chunk size for raw chunk";
 			if (out_pos + chunk_bytes > part_size || out_pos + chunk_bytes > total_bytes_cap)
 				return "sparse raw chunk exceeds logical partition";
-			if (write_logical_bytes(p, out_pos, data + (size_t)pos + sh.chunk_hdr_sz,
+			if (p && write_logical_bytes(p, out_pos, data + (size_t)pos + sh.chunk_hdr_sz,
 						chunk_bytes, &prog_acc))
 				return "logical partition raw write failed";
 			break;
@@ -542,6 +547,8 @@ static const char *flash_sparse_logical(const struct lp_partition *p, uint64_t p
 				return "Bogus chunk size for fill chunk";
 			if (out_pos + chunk_bytes > part_size || out_pos + chunk_bytes > total_bytes_cap)
 				return "sparse fill chunk exceeds logical partition";
+			if (!p)
+				break;
 			memcpy(&fill_val, data + (size_t)pos + sh.chunk_hdr_sz, sizeof(fill_val));
 			for (i = 0; i < LP_BUF_SIZE / sizeof(uint32_t); i++)
 				((uint32_t *)s_fill_buf)[i] = fill_val;
@@ -584,13 +591,21 @@ static const char *flash_sparse_logical(const struct lp_partition *p, uint64_t p
 		if (ch.chunk_type != CHUNK_TYPE_CRC)
 			out_pos += chunk_bytes;
 	}
+	/* Resparse packets may omit trailing untouched blocks, not chunk bytes. */
+	if (pos != sz)
+		return "unexpected trailing sparse data";
 	return NULL;
 }
 
 static int parse_sparse_hdr_checked(const uint8_t *data, uint32_t sz, sparse_header_t *out)
 {
-	if (sz < sizeof(sparse_header_t))
-		return 0;
+	if (sz < sizeof(sparse_header_t)) {
+		uint32_t magic = 0;
+
+		if (sz >= sizeof(magic))
+			memcpy(&magic, data, sizeof(magic));
+		return magic == SPARSE_HEADER_MAGIC ? -1 : 0;
+	}
 	memcpy(out, data, sizeof(sparse_header_t));
 	if (out->magic != SPARSE_HEADER_MAGIC)
 		return 0;
@@ -613,16 +628,7 @@ static void flash_logical_partition(void *data, uint32_t sz, uint32_t mslot, int
 	sparse_header_t sh;
 	int is_sparse;
 
-	/* Cancel snapshot state on flash (fastbootd CancelPartitionSnapshot). */
-	p->attributes = old_attrs & ~LP_PARTITION_ATTR_UPDATED;
-	if (p->attributes != old_attrs)
-		meta_dirty = 1;
-
-	if (sz == 0) {
-		fastboot_okay("");
-		return;
-	}
-	if (!data) {
+	if (sz == 0 || !data) {
 		fastboot_fail("no download data");
 		return;
 	}
@@ -633,6 +639,18 @@ static void flash_logical_partition(void *data, uint32_t sz, uint32_t mslot, int
 		return;
 	}
 	image_size = is_sparse ? ((uint64_t)sh.total_blks * sh.blk_sz) : (uint64_t)sz;
+
+	/* A NULL target checks every chunk before changing metadata or data. */
+	if (is_sparse) {
+		err = flash_sparse_logical(NULL, image_size, data, sz);
+		if (err) {
+			fastboot_fail(err);
+			return;
+		}
+	}
+	p->attributes = old_attrs & ~LP_PARTITION_ATTR_UPDATED;
+	if (p->attributes != old_attrs)
+		meta_dirty = 1;
 
 	/* fastbootd grows logical partitions that are smaller than the image. */
 	if (image_size > part_size) {
@@ -796,6 +814,7 @@ static void cmd_create_logical(const char *arg, void *data, unsigned sz)
 	uint64_t size = 0;
 	uint32_t mslot, gi = 0;
 	struct lp_group *g;
+	char letter;
 	int r;
 
 	(void)data; (void)sz;
@@ -804,13 +823,30 @@ static void cmd_create_logical(const char *arg, void *data, unsigned sz)
 		fastboot_fail("Invalid partition name and size");
 		return;
 	}
-	mslot = md_slot_for_letter(current_slot_letter());
+	if (partition_get_index(name) >= 0) {
+		fastboot_fail("Name conflicts with a physical partition");
+		return;
+	}
+	if (name_has_explicit_suffix(name)) {
+		size_t n = strlen(name);
+		char base[LP_NAME_LEN];
+
+		memcpy(base, name, n - 2);
+		base[n - 2] = '\0';
+		if (!base[0] || partition_get_index(base) >= 0) {
+			fastboot_fail("Invalid or reserved partition base name");
+			return;
+		}
+		letter = name[n - 1];
+	} else {
+		letter = current_slot_letter();
+	}
+	mslot = md_slot_for_letter(letter);
 	if (load_md(mslot) != LP_ERR_OK) {
 		fastboot_fail("Could not open super partition");
 		return;
 	}
-	if (lp_find_partition(&s_md, name) ||
-	    find_part_idx_in_loaded_md(name, current_slot_letter()) >= 0) {
+	if (find_part_idx_in_loaded_md(name, letter) >= 0) {
 		fastboot_fail("Partition already exists");
 		return;
 	}
@@ -886,18 +922,21 @@ static void cmd_delete_logical(const char *arg, void *data, unsigned sz)
 
 /* Send one raw frame with a bounded timeout so a host that stops reading (Ctrl+C)
  * cannot hang the fetch loop forever on event_wait(). */
-static int fetch_usb_write(const void *buf, uint32_t len)
+static int fetch_usb_write(const void *buf, uint32_t len, time_t timeout)
 {
 	int wr;
 
 	if (fastboot_state == STATE_ERROR)
 		return -1;
-	wr = usb_write_with_timeout((void *)buf, len, (time_t)LP_FETCH_USB_TIMEOUT_MS);
+	if (mt_ssusb_fetch_rx_watch_aborted())
+		return -1;
+	wr = usb_write_with_timeout((void *)buf, len, timeout);
 	return (wr == (int)len) ? 0 : -1;
 }
 
 static void fetch_end_session_clean(void)
 {
+	mt_ssusb_fetch_rx_watch_stop();
 	/*
 	 * End at STATE_COMPLETE and NEVER leave STATE_ERROR behind:
 	 * - non-AYANEO fastboot_command_loop() exits to offline on STATE_ERROR and then
@@ -1011,7 +1050,8 @@ static void cmd_fetch(const char *arg, void *data, unsigned sz)
 	pos = offset;
 	remaining = size;
 	snprintf(dlen, sizeof(dlen), "DATA%08x", (unsigned int)size);
-	if (fetch_usb_write(dlen, (uint32_t)strlen(dlen)) != 0)
+	mt_ssusb_fetch_rx_watch_start();
+	if (fetch_usb_write(dlen, (uint32_t)strlen(dlen), LP_FETCH_USB_TIMEOUT_MS) != 0)
 		goto fail_mid;
 	while (remaining) {
 		uint32_t n = remaining > LP_BUF_SIZE ? LP_BUF_SIZE : (uint32_t)remaining;
@@ -1028,8 +1068,10 @@ static void cmd_fetch(const char *arg, void *data, unsigned sz)
 
 		while (sent < n) {
 			uint32_t w = (n - sent) > LP_USB_WRITE_CHUNK ? LP_USB_WRITE_CHUNK : (n - sent);
+			time_t timeout = (pos - offset + sent) % LP_HOST_READ_SIZE ?
+				LP_FETCH_USB_TIMEOUT_MS : LP_FETCH_DISK_WAIT_MS;
 
-			if (fetch_usb_write(s_io_buf + sent, w) != 0)
+			if (fetch_usb_write(s_io_buf + sent, w, timeout) != 0)
 				goto fail_mid;
 			sent += w;
 		}

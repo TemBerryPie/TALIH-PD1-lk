@@ -175,7 +175,6 @@ struct urb *ep0_urb = &mt_ep0_urb;
 struct urb *tx_urb = &mt_tx_urb;
 struct urb *rx_urb = &mt_rx_urb;
 
-
 /* mt_usb related function declaration */
 void mt_setup_ep(unsigned int ep, struct udc_endpoint *endpoint);
 
@@ -201,6 +200,32 @@ static struct udc_gadget *the_gadget;
 
 /* declare ept_complete handle */
 static void handle_ept_complete(struct udc_endpoint *ept);
+extern volatile int g_mt_tx_kick_pending;
+#ifdef SUPPORT_QMU
+static volatile int s_fwatch_aborted;
+static volatile int s_fwatch_active;
+
+/* Called by the control/reset IRQ before tearing down the current rings. */
+static int mt_bulk_quiesce(void)
+{
+	int i, ret;
+
+	usb_online = 0;
+	usb_config_value = 0;
+	g_mt_tx_kick_pending = 0;
+	if (s_fwatch_active) {
+		s_fwatch_aborted = 1;
+	}
+	for (i = 1; i <= NUM_ENDPOINTS; i++) {
+		if (ep_list[i].req) {
+			ep_list[i].status = -1;
+			handle_ept_complete(&ep_list[i]);
+		}
+	}
+	ret = mu3d_hal_stop_qmu(1, USB_DIR_IN);
+	return ret | mu3d_hal_stop_qmu(1, USB_DIR_OUT);
+}
+#endif
 
 extern void mt_usb_phy_poweron(void);
 extern void mt_usb_phy_savecurrent(void);
@@ -1016,7 +1041,6 @@ static void udc_stall_ep(unsigned int ep_num, u8 dir)
 	return;
 }
 
-
 /*
  * mu3d_hal_dft_reg() - apply default register settings
  * no use? deleted
@@ -1365,6 +1389,12 @@ static int ep0_standard_setup(struct urb *urb)
 #if DBG_USB_GENERAL
 				DBG_I("SET_CONFIGURATION\n");
 #endif
+#ifdef SUPPORT_QMU
+				if (mt_bulk_quiesce()) {
+					the_gadget->notify(the_gadget, UDC_EVENT_OFFLINE);
+					return -1;
+				}
+#endif
 				if (request->value == 1) {
 					usb_config_value = 1;
 
@@ -1381,13 +1411,14 @@ static int ep0_standard_setup(struct urb *urb)
 
 					udelay(50);
 #endif
+					usb_online = 1;
 					the_gadget->notify(the_gadget, UDC_EVENT_ONLINE);
 				} else {
+					usb_online = 0;
 					usb_config_value = 0;
 					the_gadget->notify(the_gadget, UDC_EVENT_OFFLINE);
 				}
 
-				usb_online = request->value ? 1 : 0;
 #ifdef DBG_USB_GENERAL
 				DBG_I("usb_online: %d\n", usb_online);
 #endif
@@ -1423,26 +1454,41 @@ static int ep0_standard_setup(struct urb *urb)
 #endif
 					switch (dir) {
 						case USB_DIR_OUT:
+							/* IN pipe from host's view (dir bit 0x80 set): TX side.
+							 * Stock code pulsed EP_RST without rebuilding QMU rings or
+							 * restarting QMU, leaving QMU stopped with mismatched QCPR. */
 							csr = USB_READCSR32(U3D_TX1CSR0, ep_num) & TX_W1C_BITS;
 							csr = (csr & (~TX_SENDSTALL)) | TX_SENTSTALL;
 							USB_WRITECSR32(U3D_TX1CSR0, ep_num, csr);
-#if DBG_USB_GENERAL
-							DBG_I("clear tx stall ep: %d dir: %d\n", ep_num, dir);
-#endif
-							setbits(U3D_EP_RST, (BIT16 << ep_num));//reset TX EP
-							clrbits(U3D_EP_RST, (BIT16 << ep_num));//reset reset TX EP
-
+							{
+								struct udc_endpoint *tep = mt_find_ep(ep_num, USB_DIR_IN);
+								if (tep && tep->req) {
+									tep->status = -1;
+									handle_ept_complete(tep);
+								}
+							}
+							mu3d_hal_reset_qmu_ep(ep_num, USB_DIR_IN);
+							if (mu3d_hal_reset_qmu_queue(ep_num, USB_DIR_IN))
+								usb_online = 0;
+							/* host CLEAR_FEATURE resets host IN toggle to DATA0 and
+							 * EP_RST resets device TX toggle to DATA0: already aligned */
+							g_mt_tx_kick_pending = 0;
 							break;
 						case USB_DIR_IN:
+							/* OUT pipe from host's view (dir bit 0x80 clear): RX side. */
 							csr = USB_READCSR32(U3D_RX1CSR0, ep_num) & RX_W1C_BITS;
 							csr = (csr & (~RX_SENDSTALL)) | RX_SENTSTALL;
 							USB_WRITECSR32(U3D_RX1CSR0, ep_num, csr);
-#if DBG_USB_GENERAL
-							DBG_I("clear rx stall ep: %d dir: %d\n", ep_num, dir);
-#endif
-							setbits(U3D_EP_RST, (1 << ep_num));//reset RX EP
-							clrbits(U3D_EP_RST, (1 << ep_num));//reset reset RX EP
-
+							{
+								struct udc_endpoint *rept = mt_find_ep(ep_num, USB_DIR_OUT);
+								if (rept && rept->req) {
+									rept->status = -1;
+									handle_ept_complete(rept);
+								}
+							}
+							mu3d_hal_reset_qmu_ep(ep_num, USB_DIR_OUT);
+							if (mu3d_hal_reset_qmu_queue(ep_num, USB_DIR_OUT))
+								usb_online = 0;
 							break;
 						default:
 							break;
@@ -1634,6 +1680,8 @@ static void mt_udc_epx_handler(u8 ep_num, u8 dir) {
 	struct udc_request *req;    /* for event signaling */
 
 	ept = mt_find_ep(ep_num, dir);
+	if (!ept)
+		return;
 
 #if DBG_USB_GENERAL
 	DBG_I("EP%d Interrupt\n", ep_num);
@@ -1666,7 +1714,6 @@ static void mt_udc_epx_handler(u8 ep_num, u8 dir) {
 				return;
 			}
 
-
 			count = mt_read_fifo(ept);
 
 #if DBG_USB_GENERAL
@@ -1686,6 +1733,8 @@ static void mt_udc_epx_handler(u8 ep_num, u8 dir) {
 
 			/* do signaling */
 			req = ept->req;
+			if (!req)
+				return;	/* request already cancelled (timeout / CLEAR_FEATURE / bus reset) */
 			/* workaround: if req->lenth == 64 bytes (not huge data transmission)
 			 * do normal return */
 #if DBG_USB_GENERAL
@@ -1864,7 +1913,6 @@ u8 get_seg_size(u32 max_packet_size) {
 			return USB_FIFOSZ_SIZE_512;
 	}
 }
-
 
 /*
  * udc_setup_ep - setup endpoint
@@ -2100,6 +2148,7 @@ struct udc_endpoint *udc_endpoint_alloc(unsigned type, unsigned maxpkt) {
 }
 
 /* must use with request. If req == NULL should be error handling */
+
 static void handle_ept_complete(struct udc_endpoint *ept) {
 	unsigned int actual;
 	int status;
@@ -2202,6 +2251,10 @@ void mt_udc_irq(u32 ltssm, u32 intrusb, u32 dmaintr, u16 intrtx, u16 intrrx,
 	if (intrusb & RESET_INTR) {
 		DBG_I("[INTR] Reset\n");
 		udelay(20);
+#ifdef SUPPORT_QMU
+		mt_bulk_quiesce();
+		the_gadget->notify(the_gadget, UDC_EVENT_OFFLINE);
+#endif
 
 		/* set device address to 0 after reset */
 		set_address = 0;
@@ -2592,13 +2645,6 @@ int udc_request_queue(struct udc_endpoint *ept, struct udc_request *req) {
 	u8 *pbuf;
 #endif
 
-#ifdef SUPPORT_QMU
-	/* don't dump debug message here, will cause ISR fail */
-	/* work around for abnormal disconnect line during qmu transfer */
-	if (!usb_online)
-		return 0;
-#endif
-
 #if DBG_USB_GENERAL
 	DBG_I("%s: ept %d %s queue req=%p, req->length=%x\n",
 	      __func__, ept->num, ept->in ? "in" : "out", req, req->length);
@@ -2607,6 +2653,12 @@ int udc_request_queue(struct udc_endpoint *ept, struct udc_request *req) {
 #endif
 
 	enter_critical_section();
+#ifdef SUPPORT_QMU
+	if (!usb_online || ept->req || (ept->in && s_fwatch_aborted)) {
+		exit_critical_section();
+		return -1;
+	}
+#endif
 	ept->req = req;
 	ept->status = 0;    /* ACTIVE */
 
@@ -2778,25 +2830,108 @@ static void udc_devcapa_desc_fill_u3(unsigned char *data) {
 }
 #endif
 
-/* Drop a queued request whose host side went away (fastboot INFO write that timed out). Stops
- * the endpoint's QMU, flushes its queue and forgets the request, so the bytes are never handed
- * to the next host that connects. Without this a stale response is delivered as the reply to
- * the next command and every later command is answered one step late. */
+volatile int g_mt_tx_kick_pending = 0;
+
+int mt_ssusb_tx_kick_take(void)
+{
+	int v;
+	enter_critical_section();
+	v = g_mt_tx_kick_pending;
+	g_mt_tx_kick_pending = 0;
+	exit_critical_section();
+	return v;
+}
+
+/* Drop a queued request whose host side went away (a reply or fetch chunk that timed out).
+ * Detach ept->req and clear its callback INSIDE the critical section BEFORE any hardware
+ * reset or mdelay: otherwise a late TX IRQ during EP_RST's IRQ-enabled delay would run
+ * handle_ept_complete -> req_complete -> event_signal(&txn_done) and leave an orphan signal
+ * that false-wakes the next usb_read_cmd with an empty/garbage buffer.
+ * IN cancel pulses EP reset to flush residual TX FIFO bytes and reset QCPR/toggle, rebuilds
+ * the QMU ring, and sets kick_pending so the next reply leads with one short INFO frame to
+ * align data toggles if the host kept its handle (and toggle) open.
+ * OUT (local RX timeout) cancel NEVER pulses EP reset: host did not reset its OUT toggle,
+ * only QMU ring pointers are rebuilt and QMU restarted so toggle parity is preserved. */
 int udc_request_cancel(struct udc_endpoint *ept, struct udc_request *req)
 {
+	int cancelled = 0;
+
 	if (!ept)
 		return -1;
+
 	enter_critical_section();
-	if (ept->req == req || req == NULL) {
-#ifdef SUPPORT_QMU
-		mu3d_hal_flush_qmu(ept->num, ept->in ? USB_DIR_IN : USB_DIR_OUT);
-#endif
+	if (ept->req != NULL && (ept->req == req || req == NULL)) {
+		ept->req->complete = NULL;
 		ept->req = NULL;
 		ept->status = -1;
+		cancelled = 1;
 	}
+	if (req)
+		req->complete = NULL;
+#ifdef SUPPORT_QMU
+	if (cancelled && usb_online) {
+		if (ept->in) {
+			writel(QMU_Q_STOP, U3D_TXQCSR(ept->num));
+			mu3d_hal_reset_qmu_ep(ept->num, USB_DIR_IN);
+			g_mt_tx_kick_pending = 1;
+		}
+		if (mu3d_hal_reset_qmu_queue(ept->num, ept->in ? USB_DIR_IN : USB_DIR_OUT))
+			usb_online = 0;
+	}
+#endif
 	exit_critical_section();
 	return 0;
 }
+
+#ifdef SUPPORT_QMU
+/* Only the fastboot thread owns fetch TX. Observe a pending OUT without
+ * consuming the command or touching the QMU ring from another thread. */
+int mt_ssusb_fetch_rx_watch_active(void)
+{
+	return s_fwatch_active;
+}
+
+int mt_ssusb_fetch_rx_watch_aborted(void)
+{
+	return s_fwatch_aborted || !usb_online || (readl(U3D_RX1CSR0) & RX_RXPKTRDY) ||
+	       (readl(U3D_EPISR) & (BIT16 << 1));
+}
+
+void mt_ssusb_fetch_rx_watch_start(void)
+{
+	enter_critical_section();
+	s_fwatch_active = 1;
+	s_fwatch_aborted = !usb_online;
+	writel(BIT16 << 1, U3D_EPISR);
+	exit_critical_section();
+}
+
+void mt_ssusb_fetch_rx_watch_stop(void)
+{
+	enter_critical_section();
+	s_fwatch_active = 0;
+	s_fwatch_aborted = 0;
+	exit_critical_section();
+}
+#else
+int mt_ssusb_fetch_rx_watch_active(void)
+{
+	return 0;
+}
+
+void mt_ssusb_fetch_rx_watch_start(void)
+{
+}
+
+void mt_ssusb_fetch_rx_watch_stop(void)
+{
+}
+
+int mt_ssusb_fetch_rx_watch_aborted(void)
+{
+	return 0;
+}
+#endif
 
 int udc_start(void) {
 	struct udc_descriptor *desc;

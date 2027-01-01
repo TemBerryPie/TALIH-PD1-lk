@@ -75,7 +75,8 @@ static int bcab_write(void)
 {
 	s_rec.crc32_le = bcab_crc32((const uint8_t *)&s_rec, sizeof(s_rec) - sizeof(uint32_t));
 	if (partition_write(BCAB_PART, BCAB_OFFSET, (u8 *)&s_rec, sizeof(s_rec)) != (ssize_t)sizeof(s_rec)) {
-		pal_log_err("[bootctrl] misc write failed\n");
+		s_loaded = 0;
+		pal_log_err("[bootctrl] %s write failed\n", BCAB_PART);
 		return -1;
 	}
 	return 0;

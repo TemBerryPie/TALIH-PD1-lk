@@ -133,13 +133,15 @@ uint32_t lp_slot_for_suffix(const struct lp_geometry *g, const char *suffix)
 	return 0;
 }
 
-/*
- * Reads and validates the metadata copy at off. On success buf holds
- * header + tables, *len is its size and md (if non-NULL) is filled in.
- */
-static int lp_load_copy(struct lp_io *io, uint64_t off, uint8_t *buf, uint32_t cap, uint32_t max_slot,
-			uint32_t *len, struct lp_metadata *md)
+/* Old copies must pass the same mapping checks before being used for repair. */
+static struct lp_metadata lp_old_md;
+
+static int lp_load_copy(struct lp_io *io, uint64_t off, uint8_t *buf, uint32_t cap,
+			const struct lp_geometry *g, uint32_t *len, struct lp_metadata *md)
 {
+	uint32_t max_slot = g->metadata_max_size;
+	uint64_t data_start = LP_METADATA_START + 2ULL * max_slot * g->metadata_slot_count;
+	uint8_t used[LP_MAX_EXTENTS] = { 0 };
 	struct lp_header hdr;
 	struct lp_table_desc desc[4];
 	const uint32_t entry_size[4] = {
@@ -191,7 +193,7 @@ static int lp_load_copy(struct lp_io *io, uint64_t off, uint8_t *buf, uint32_t c
 	}
 	*len = hsz + tsz;
 	if (!md)
-		return LP_ERR_OK;
+		md = &lp_old_md;
 
 	md->minor_version = hdr.minor_version;
 	md->header_size = hsz;
@@ -201,12 +203,17 @@ static int lp_load_copy(struct lp_io *io, uint64_t off, uint8_t *buf, uint32_t c
 	md->num_groups = desc[2].num_entries;
 	md->num_block_devices = desc[3].num_entries;
 
-	/* Populate block_devices first: extent bounds are checked against bd 0. */
+	/* Populate block_devices first: extent bounds are checked against them. */
 	for (i = 0; i < md->num_block_devices; i++) {
 		memcpy(&md->block_devices[i], buf + hsz + desc[3].offset + i * LP_ENTRY_SIZE_BLOCK_DEVICE,
 		       sizeof(md->block_devices[i]));
 	}
+	if (!md->num_block_devices ||
+	    md->block_devices[0].first_logical_sector < data_start / LP_SECTOR_SIZE ||
+	    md->block_devices[0].first_logical_sector > md->block_devices[0].size / LP_SECTOR_SIZE)
+		return LP_ERR_FORMAT;
 	for (i = 0; i < md->num_partitions; i++) {
+		uint32_t j;
 		struct lp_partition *dst = &md->partitions[i];
 		const uint8_t *p = buf + hsz + desc[0].offset + i * LP_ENTRY_SIZE_PARTITION;
 
@@ -215,6 +222,13 @@ static int lp_load_copy(struct lp_io *io, uint64_t off, uint8_t *buf, uint32_t c
 			return LP_ERR_FORMAT;
 		if (dst->group_index >= md->num_groups)
 			return LP_ERR_FORMAT;
+		for (j = 0; j < dst->num_extents; j++) {
+			uint32_t idx = dst->first_extent_index + j;
+
+			if (used[idx])
+				return LP_ERR_FORMAT;
+			used[idx] = 1;
+		}
 	}
 	for (i = 0; i < md->num_extents; i++) {
 		struct lp_extent *dst = &md->extents[i];
@@ -223,10 +237,43 @@ static int lp_load_copy(struct lp_io *io, uint64_t off, uint8_t *buf, uint32_t c
 		memcpy(dst, p, sizeof(*dst));
 		if (dst->target_type != LP_TARGET_TYPE_LINEAR && dst->target_type != LP_TARGET_TYPE_ZERO)
 			return LP_ERR_FORMAT;
-		if (dst->target_type == LP_TARGET_TYPE_LINEAR &&
-		    (dst->target_source >= md->num_block_devices ||
-		     (uint64_t)dst->target_data + dst->num_sectors > md->block_devices[dst->target_source].size / LP_SECTOR_SIZE))
-			return LP_ERR_FORMAT;
+		if (dst->target_type == LP_TARGET_TYPE_LINEAR) {
+			const struct lp_block_device *bd;
+			uint64_t bd_sectors;
+
+			if (dst->target_source >= md->num_block_devices)
+				return LP_ERR_FORMAT;
+			bd = &md->block_devices[dst->target_source];
+			bd_sectors = bd->size / LP_SECTOR_SIZE;
+			/* Overflow-safe range check plus lower bound: a linear extent must
+			 * never point into the reserved/geometry/metadata area at the front
+			 * of the block device. */
+			if (dst->num_sectors == 0 || dst->num_sectors > bd_sectors ||
+			    dst->target_data < bd->first_logical_sector ||
+			    dst->target_data > bd_sectors - dst->num_sectors)
+				return LP_ERR_FORMAT;
+		}
+	}
+	/* Reject overlapping linear extents: metadata is trusted for mapping writes,
+	 * so corrupt tables must not let one partition alias another's storage. */
+	for (i = 0; i < md->num_extents; i++) {
+		const struct lp_extent *e1 = &md->extents[i];
+		uint32_t j;
+
+		if (e1->target_type != LP_TARGET_TYPE_LINEAR)
+			continue;
+		for (j = i + 1; j < md->num_extents; j++) {
+			const struct lp_extent *e2 = &md->extents[j];
+			uint64_t e1_end, e2_end;
+
+			if (e2->target_type != LP_TARGET_TYPE_LINEAR ||
+			    e1->target_source != e2->target_source)
+				continue;
+			e1_end = e1->target_data + e1->num_sectors;
+			e2_end = e2->target_data + e2->num_sectors;
+			if (e1->target_data < e2_end && e2->target_data < e1_end)
+				return LP_ERR_FORMAT;
+		}
 	}
 	for (i = 0; i < md->num_groups; i++) {
 		memcpy(&md->groups[i], buf + hsz + desc[2].offset + i * LP_ENTRY_SIZE_GROUP,
@@ -330,11 +377,11 @@ int lp_metadata_read(struct lp_io *io, const struct lp_geometry *g, uint32_t slo
 	memset(md, 0, sizeof(*md));
 	md->from_backup = 0;
 	r = lp_load_copy(io, lp_primary_metadata_offset(g, slot), lp_buf_new, sizeof(lp_buf_new),
-			 g->metadata_max_size, &len, md);
+			 g, &len, md);
 	if (r != LP_ERR_OK) {
 		md->from_backup = 1;
 		r = lp_load_copy(io, lp_backup_metadata_offset(g, slot), lp_buf_new,
-				 sizeof(lp_buf_new), g->metadata_max_size, &len, md);
+				 sizeof(lp_buf_new), g, &len, md);
 	}
 	if (r == LP_ERR_OK)
 		md->logical_block_size = g->logical_block_size;
@@ -364,13 +411,13 @@ int lp_metadata_write(struct lp_io *io, const struct lp_geometry *g, uint32_t sl
 	 * power cut can never take out both. If neither copy is valid we
 	 * just overwrite: there is nothing left to protect.
 	 */
-	if (lp_load_copy(io, pri, lp_buf_old, sizeof(lp_buf_old), g->metadata_max_size,
+	if (lp_load_copy(io, pri, lp_buf_old, sizeof(lp_buf_old), g,
 			 &old_len, NULL) == LP_ERR_OK) {
 		if (!lp_copy_equal(io, bak, lp_buf_old, old_len)) {
 			if (io->write(io->ctx, bak, lp_buf_old, old_len))
 				return LP_ERR_IO;
 		}
-	} else if (lp_load_copy(io, bak, lp_buf_old, sizeof(lp_buf_old), g->metadata_max_size,
+	} else if (lp_load_copy(io, bak, lp_buf_old, sizeof(lp_buf_old), g,
 				&old_len, NULL) == LP_ERR_OK) {
 		if (io->write(io->ctx, pri, lp_buf_old, old_len))
 			return LP_ERR_IO;
@@ -502,7 +549,7 @@ static int lp_shrink_extents(struct lp_metadata *md, uint32_t p_idx, uint64_t wa
 		if (acc >= want_sectors)
 			break;
 		if (n > want_sectors - acc) {
-			md->extents[first + i].num_sectors = (uint32_t)(want_sectors - acc);
+			md->extents[first + i].num_sectors = want_sectors - acc;
 			acc = want_sectors;
 			kept = i + 1;
 			break;
@@ -591,6 +638,9 @@ advance_cursor:
 	if (md->num_extents + planned > LP_MAX_EXTENTS)
 		return LP_ERR_TOOBIG;
 
+	/* An empty partition's saved index may be inside another extent list. */
+	if (!p->num_extents)
+		p->first_extent_index = md->num_extents;
 	ins = p->first_extent_index + p->num_extents;
 	if ((uint64_t)ins > md->num_extents)
 		return LP_ERR_FORMAT;
@@ -610,8 +660,7 @@ advance_cursor:
 
 		if (i == p_idx)
 			continue;
-		if (q->first_extent_index > ins ||
-		    (q->first_extent_index == ins && q->num_extents > 0))
+		if (q->first_extent_index >= ins)
 			q->first_extent_index += planned;
 	}
 	p->num_extents += planned;
