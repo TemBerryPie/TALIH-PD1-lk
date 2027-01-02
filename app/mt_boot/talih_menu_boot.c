@@ -5,7 +5,7 @@
 #include <debug.h>
 #include <dev/udc.h>
 #include <kernel/timer.h>
-#include <kernel/thread.h>
+#include <platform/timer.h>
 #include <platform.h>
 #include <platform/boot_mode.h>
 #include <platform/mtk_wdt.h>
@@ -50,7 +50,7 @@ void fb_ui_execute(enum fb_ui_action action)
 		fastboot_state = STATE_OFFLINE;
 		fb_ui_shutdown();
 		udc_stop();
-		msleep(200);
+		mdelay(200);
 		talih_clear_boot_flags(action == FB_UI_RESTART);
 		Set_RTC_Recovery_Mode(action == FB_UI_RECOVERY);
 		if (action == FB_UI_POWER_OFF)

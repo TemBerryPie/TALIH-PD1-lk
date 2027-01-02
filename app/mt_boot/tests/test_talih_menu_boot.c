@@ -51,7 +51,7 @@ static void mtk_wdt_restart(void) { assert(cancels); kicks++; }
 static void talih_clear_boot_flags(int value) { flags = value; }
 static void Set_RTC_Recovery_Mode(int value) { rtc = value; }
 static void Set_Clr_RTC_PDN1_bit13(int value) { assert(value); flags = value; }
-static void msleep(int delay) { assert(delay == 200); }
+static void mdelay(unsigned long delay) { assert(delay == 200); }
 static void mt_power_off(void) { off++; }
 static void mtk_arch_reset(int bypass) { assert(bypass == 1); resets++; }
 int boot_linux_prepared(void) { assert(prepares == 1); jump = 1; return 0; }
