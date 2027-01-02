@@ -291,25 +291,30 @@ $(CONFIGHEADER): configheader
 		mv $(CONFIGHEADER).tmp $(CONFIGHEADER); \
 	fi
 
+ifeq ($(TALIH_RELEASE),)
 LAST_COMMIT_HASH := $(shell git log -1 --pretty=format:%h)
-# GammaOS Pico's version (the VERSION file) and the commit it was built from, "+" after it when the
-# tree had changes not committed (a build that is not that commit)
-PICO_VERSION := $(shell cat VERSION 2>/dev/null | head -1)
 PICO_DIRTY := $(shell git diff --quiet HEAD -- 2>/dev/null || echo +)
-PICO_BUILD_DAY := $(shell date +'%Y-%m-%d')
 LAST_COMMIT_DATE := $(shell git log -1 --date=format:'%Y%m%d%H%M%S' --pretty=format:"%cd")
 BUILD_DATE := $(shell date +'%Y%m%d%H%M%S')
+endif
+PICO_VERSION := $(shell cat VERSION 2>/dev/null | head -1)
+PICO_BUILD_DAY := $(shell date +'%Y-%m-%d')
 $(VERSIONHEADER): versionheader
 	@$(MKDIR)
 	@echo generating $@
 	@rm -f $(VERSIONHEADER).tmp; \
 	echo \#ifndef __VERSION_H > $(VERSIONHEADER).tmp; \
-	echo \#define __VERSION_H >> $(VERSIONHEADER).tmp; \
-	echo "/* LK_VER_TAG = <PROJECT>-<LAST_COMMIT_HASH>-<LAST_COMMIT_DATE>-<BUILD_DATE> */" >> $(VERSIONHEADER).tmp; \
+	echo \#define __VERSION_H >> $(VERSIONHEADER).tmp
+ifeq ($(TALIH_RELEASE),)
+	@echo "/* LK_VER_TAG = <PROJECT>-<LAST_COMMIT_HASH>-<LAST_COMMIT_DATE>-<BUILD_DATE> */" >> $(VERSIONHEADER).tmp; \
 	echo "#define LK_VER_TAG \"$(PROJECT)-$(LAST_COMMIT_HASH)-$(LAST_COMMIT_DATE)-$(BUILD_DATE)\"" >> $(VERSIONHEADER).tmp; \
-	echo "#define PROJECT \"$(PROJECT)\"" >> $(VERSIONHEADER).tmp; \
+	echo "#define PICO_COMMIT \"$(LAST_COMMIT_HASH)$(PICO_DIRTY)\"" >> $(VERSIONHEADER).tmp
+else
+# Make exports command-line TALIH_SOURCE_ID; only fall back to Git if absent.
+	@python3 tools/talih/source_id.py --header $(TALIH_RELEASE) >> $(VERSIONHEADER).tmp
+endif
+	@echo "#define PROJECT \"$(PROJECT)\"" >> $(VERSIONHEADER).tmp; \
 	echo "#define PICO_VERSION \"$(PICO_VERSION)\"" >> $(VERSIONHEADER).tmp; \
-	echo "#define PICO_COMMIT \"$(LAST_COMMIT_HASH)$(PICO_DIRTY)\"" >> $(VERSIONHEADER).tmp; \
 	echo "#define PICO_BUILD_DAY \"$(PICO_BUILD_DAY)\"" >> $(VERSIONHEADER).tmp; \
 	echo \#endif >> $(VERSIONHEADER).tmp; \
 	if [ -f "$(VERSIONHEADER)" ]; then \

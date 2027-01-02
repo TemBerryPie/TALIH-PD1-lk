@@ -11,6 +11,9 @@
 #define BOOTCTRL_SUFFIX_MAXLEN 2
 
 const char *get_suffix(void);
+#ifdef TALIH_FASTBOOT_UI
+const char *bcab_cached_suffix(void);
+#endif
 int set_active_slot(const char *suffix);
 uint8_t get_retry_count(const char *suffix);
 int get_bootup_status(const char *suffix);

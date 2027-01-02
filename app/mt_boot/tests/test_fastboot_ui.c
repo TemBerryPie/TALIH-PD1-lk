@@ -127,6 +127,130 @@ static void test_rotation(const char *prefix)
 	assert(!strcmp(fb_rotation_gravity(), "0,0,256"));
 }
 
+static void tap(unsigned code)
+{
+	key(code);
+	key(0);
+}
+
+static void check_launch(enum fb_ui_action expected)
+{
+	assert(focused() == expected);
+	key(KEY_POWER);
+	assert(sample(KEY_POWER, 2999) == FB_UI_NONE && !confirming);
+	assert(sample(KEY_POWER, 1) == FB_UI_NONE && confirming);
+	assert(sample(0, 50) == FB_UI_NONE);
+	assert(sample(0, 50) == expected);
+}
+
+static void test_manager(const char *prefix)
+{
+	char path[256];
+	int i;
+	mock_xyz[0] = mock_xyz[1] = 0;
+	mock_xyz[2] = 256;
+	fb_ui_shutdown();
+	early_slot = "_a";
+	assert(start_ui(1) && page == PAGE_BOOT && chinese);
+	key(KEY_UP | KEY_POWER);
+	key(KEY_UP);
+	assert(!armed && !holding && focused() == FB_UI_START);
+	key(0);
+	assert(armed);
+	tap(KEY_POWER);
+	assert(!holding && page == PAGE_BOOT);
+	if (prefix) {
+		snprintf(path, sizeof(path), "%sboot.raw", prefix);
+		preview(path);
+	}
+	tap(KEY_UP);
+	tap(KEY_UP);
+	assert(focused() == FB_UI_ADVANCED);
+	key(KEY_POWER);
+	key(KEY_POWER | KEY_UP);
+	key(0);
+	assert(page == PAGE_BOOT);
+	tap(KEY_POWER);
+	assert(page == PAGE_ADVANCED && focused() == FB_UI_DEVICE);
+	tap(KEY_POWER);
+	assert(page == PAGE_DEVICE);
+	tap(KEY_POWER);
+	tap(KEY_DOWN);
+	part_sizes[0] = part_sizes[1] = 32U << 20;
+	part_sizes[2] = 15ULL << 30;
+	part_sizes[3] = 20U << 20;
+	tap(KEY_POWER);
+	assert(page == PAGE_PARTS);
+	pose(0, 256, 0, 4);
+	assert(rotation == 0 && page == PAGE_PARTS);
+	if (prefix) {
+		snprintf(path, sizeof(path), "%sparts.raw", prefix);
+		preview(path);
+	}
+	tap(KEY_POWER);
+	tap(KEY_DOWN);
+	assert(focused() == FB_UI_DEBUG);
+	tap(KEY_DOWN);
+	tap(KEY_POWER);
+	assert(!chinese && page == PAGE_ADVANCED);
+	if (prefix) {
+		snprintf(path, sizeof(path), "%sen.raw", prefix);
+		preview(path);
+	}
+	tap(KEY_POWER);
+	tap(KEY_UP);
+	tap(KEY_POWER);
+	assert(page == PAGE_DEBUG && focused() == FB_UI_BACK);
+	tap(KEY_DOWN);
+	check_launch(FB_UI_FTRACE);
+	for (i = 0; i < 3; i++) {
+		fb_ui_shutdown();
+		assert(start_ui(1));
+		key(0);
+		for (int j = 0; j < i; j++)
+			tap(KEY_DOWN);
+		check_launch(boot_items[i]);
+	}
+	fb_ui_shutdown();
+	fb_ui_init();
+	assert(!early_menu && page == PAGE_USB && !armed);
+	now += 1600;
+	key(0);
+	tap(KEY_UP);
+	tap(KEY_UP);
+	assert(focused() == FB_UI_MANAGER);
+	tap(KEY_POWER);
+	assert(page == PAGE_BOOT && focused() == FB_UI_FASTBOOT);
+	tap(KEY_POWER);
+	assert(page == PAGE_USB && focused() == FB_UI_MANAGER);
+	tap(KEY_POWER);
+	tap(KEY_DOWN);
+	tap(KEY_POWER);
+	assert(page == PAGE_ADVANCED && current_page()->count == 4);
+	for (i = 0; i < 4; i++) {
+		assert(focused() != FB_UI_DEBUG);
+		tap(KEY_DOWN);
+	}
+	assert(focused() == FB_UI_DEVICE);
+	tap(KEY_UP);
+	assert(focused() == FB_UI_BACK);
+	tap(KEY_POWER);
+	assert(page == PAGE_BOOT && focused() == FB_UI_ADVANCED);
+	tap(KEY_POWER);
+	assert(page == PAGE_ADVANCED && focused() == FB_UI_DEVICE);
+	key(KEY_POWER);
+	fb_ui_begin("getvar:product");
+	assert(page == PAGE_USB && !navigating && !armed && active);
+	fb_ui_usb(0);
+	fb_ui_end(1, "");
+	assert(!shown_usb);
+	key(0);
+	assert(!armed);
+	assert(talih_zh_glyph(0x542f) && !talih_zh_glyph(0xfffd));
+	text(0, 0, 1, WHITE, "\xe4\xb8", 2);
+	fb_ui_shutdown();
+}
+
 int main(int argc, char **argv)
 {
 	static const uint32_t guard = 0xabba1234;
@@ -153,9 +277,9 @@ int main(int argc, char **argv)
 	key(0);
 	assert(selected == 0);
 	key(KEY_UP);
-	assert(selected == 3);
+	assert(focused() == FB_UI_POWER_OFF);
 	key(KEY_UP);
-	assert(selected == 3);
+	assert(focused() == FB_UI_POWER_OFF);
 	key(0);
 	key(KEY_DOWN);
 	key(0);
@@ -218,7 +342,8 @@ int main(int argc, char **argv)
 		fb_ui_reboot_countdown(action);
 		assert(now - start == 3000 && last_step == 30);
 	}
+	test_manager(argc > 5 ? argv[5] : NULL);
 	assert(frame[0] == guard && frame[sizeof(frame) / sizeof(*frame) - 1] == guard);
-	puts("PASS: rotation, bounds, USB, progress, debounce, menu interlock and release confirmation");
+	puts("PASS: boot menu, USB navigation, Chinese, rotation, bounds, progress, debounce and hold/release");
 	return 0;
 }

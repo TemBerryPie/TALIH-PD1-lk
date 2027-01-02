@@ -152,6 +152,16 @@ const char *get_suffix(void)
 	return s_suffix[active_slot()];
 }
 
+#ifdef TALIH_FASTBOOT_UI
+/* 早期菜单只看已加载的记录，不触发无效记录的初始化写回。 */
+const char *bcab_cached_suffix(void)
+{
+	if (!s_loaded || !bcab_valid() || (!bootable(0) && !bootable(1)))
+		return NULL;
+	return s_suffix[active_slot()];
+}
+#endif
+
 int set_active_slot(const char *suffix)
 {
 	int s = slot_of(suffix), other;

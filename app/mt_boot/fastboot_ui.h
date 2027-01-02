@@ -9,9 +9,20 @@ enum fb_ui_action {
 	FB_UI_RECOVERY,
 	FB_UI_RESTART,
 	FB_UI_POWER_OFF,
+	FB_UI_FASTBOOT,
+	FB_UI_FTRACE,
+	FB_UI_KMEMLEAK,
+	FB_UI_MANAGER,
+	FB_UI_ADVANCED,
+	FB_UI_DEVICE,
+	FB_UI_PARTITIONS,
+	FB_UI_DEBUG,
+	FB_UI_LANGUAGE,
+	FB_UI_BACK,
 };
 
 #ifdef TALIH_FASTBOOT_UI
+enum fb_ui_action talih_boot_menu(void);
 void fb_ui_init(void);
 void fb_rotation_init(uint32_t now);
 int fb_rotation_poll(uint32_t now, int current);

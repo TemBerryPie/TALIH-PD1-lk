@@ -1,0 +1,114 @@
+#ifndef TALIH_MENU_H
+#define TALIH_MENU_H
+
+#include "fastboot_ui.h"
+
+/* 启动阶段只返回选模结果；USB 阶段只把最终动作交给 fastboot 线程。 */
+enum menu_page { PAGE_USB, PAGE_BOOT, PAGE_ADVANCED, PAGE_DEBUG, PAGE_DEVICE, PAGE_PARTS };
+struct menu_page_data {
+	const char *en, *zh;
+	const enum fb_ui_action *items;
+	unsigned count;
+};
+
+static const enum fb_ui_action usb_items[] = {
+	FB_UI_START, FB_UI_RECOVERY, FB_UI_RESTART, FB_UI_MANAGER, FB_UI_POWER_OFF
+};
+static const enum fb_ui_action boot_items[] = {
+	FB_UI_START, FB_UI_RECOVERY, FB_UI_FASTBOOT, FB_UI_ADVANCED, FB_UI_POWER_OFF
+};
+static const enum fb_ui_action advanced_items[] = {
+	FB_UI_DEVICE, FB_UI_PARTITIONS, FB_UI_DEBUG, FB_UI_LANGUAGE, FB_UI_BACK
+};
+static const enum fb_ui_action usb_advanced_items[] = {
+	FB_UI_DEVICE, FB_UI_PARTITIONS, FB_UI_LANGUAGE, FB_UI_BACK
+};
+static const enum fb_ui_action debug_items[] = { FB_UI_FTRACE, FB_UI_KMEMLEAK, FB_UI_BACK };
+static const enum fb_ui_action back_items[] = { FB_UI_BACK };
+
+#define MENU_PAGE(en, zh, a) { en, zh, a, sizeof(a) / sizeof((a)[0]) }
+static const struct menu_page_data pages[] = {
+	[PAGE_USB] = MENU_PAGE("FASTBOOT", "FASTBOOT", usb_items),
+	[PAGE_BOOT] = MENU_PAGE("BOOT MENU", "启动管理器", boot_items),
+	[PAGE_ADVANCED] = MENU_PAGE("ADVANCED", "高级选项", advanced_items),
+	[PAGE_DEBUG] = MENU_PAGE("DEBUG", "调试选项", debug_items),
+	[PAGE_DEVICE] = MENU_PAGE("DEVICE", "设备信息", back_items),
+	[PAGE_PARTS] = MENU_PAGE("PARTITIONS", "分区信息", back_items),
+};
+static const struct menu_page_data usb_advanced = MENU_PAGE("ADVANCED", "高级选项", usb_advanced_items);
+#undef MENU_PAGE
+
+static const struct { const char *en, *zh; } captions[] = {
+	[FB_UI_START] = { "Start Android", "启动系统" },
+	[FB_UI_RECOVERY] = { "Recovery", "恢复模式" },
+	[FB_UI_RESTART] = { "Restart LK", "重启 LK" },
+	[FB_UI_POWER_OFF] = { "Power off", "关机" },
+	[FB_UI_FASTBOOT] = { "Fastboot", "Fastboot" },
+	[FB_UI_FTRACE] = { "Boot + ftrace", "启动 + ftrace" },
+	[FB_UI_KMEMLEAK] = { "Boot + kmemleak", "启动 + kmemleak" },
+	[FB_UI_MANAGER] = { "Boot menu", "启动管理器" },
+	[FB_UI_ADVANCED] = { "Advanced", "高级选项" },
+	[FB_UI_DEVICE] = { "Device info", "设备信息" },
+	[FB_UI_PARTITIONS] = { "Partitions", "分区信息" },
+	[FB_UI_DEBUG] = { "Debug options", "调试选项" },
+	[FB_UI_LANGUAGE] = { "Language: 中文", "语言: English" },
+	[FB_UI_BACK] = { "Back", "返回" },
+};
+
+static enum menu_page page;
+static int early_menu, selected, chinese = 1;
+
+static const struct menu_page_data *current_page(void)
+{
+	return !early_menu && page == PAGE_ADVANCED ? &usb_advanced : &pages[page];
+}
+
+static enum fb_ui_action focused(void)
+{
+	return current_page()->items[selected];
+}
+
+static const char *caption(enum fb_ui_action action)
+{
+	return chinese ? captions[action].zh : captions[action].en;
+}
+
+static int is_navigation(enum fb_ui_action action)
+{
+	return action >= FB_UI_MANAGER || (action == FB_UI_FASTBOOT && !early_menu);
+}
+
+static void open_page(enum menu_page next, enum fb_ui_action focus)
+{
+	const struct menu_page_data *data;
+	unsigned i;
+	page = next;
+	selected = 0;
+	data = current_page();
+	for (i = 0; i < data->count; ++i)
+		if (data->items[i] == focus)
+			selected = i;
+}
+
+static void navigate(enum fb_ui_action action)
+{
+	switch (action) {
+	case FB_UI_MANAGER: open_page(PAGE_BOOT, FB_UI_FASTBOOT); break;
+	case FB_UI_FASTBOOT: open_page(PAGE_USB, FB_UI_MANAGER); break;
+	case FB_UI_ADVANCED: open_page(PAGE_ADVANCED, FB_UI_DEVICE); break;
+	case FB_UI_DEVICE: open_page(PAGE_DEVICE, FB_UI_BACK); break;
+	case FB_UI_PARTITIONS: open_page(PAGE_PARTS, FB_UI_BACK); break;
+	case FB_UI_DEBUG: open_page(PAGE_DEBUG, FB_UI_BACK); break;
+	case FB_UI_LANGUAGE: chinese = !chinese; break;
+	case FB_UI_BACK:
+		if (page == PAGE_ADVANCED)
+			open_page(PAGE_BOOT, FB_UI_ADVANCED);
+		else
+			open_page(PAGE_ADVANCED, page == PAGE_DEVICE ? FB_UI_DEVICE :
+				  page == PAGE_PARTS ? FB_UI_PARTITIONS : FB_UI_DEBUG);
+		break;
+	default: break;
+	}
+}
+
+#endif

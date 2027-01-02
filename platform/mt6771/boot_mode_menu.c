@@ -17,12 +17,48 @@ extern BOOL recovery_check_command_trigger(void);
 extern void boot_mode_menu_select();
 extern void mtk_wdt_disable(void);
 #define MODULE_NAME "[BOOT_MENU]"
+#ifdef TALIH_FASTBOOT_UI
+#include <fastboot_ui.h>
+#include <bootargs.h>
+extern void mt_power_off(void);
+#else
 extern void cmdline_append(const char* append_string);
+#endif
 extern bool boot_ftrace;
 bool g_boot_menu = false;
 
 void boot_mode_menu_select()
 {
+#ifdef TALIH_FASTBOOT_UI
+	enum fb_ui_action action = talih_boot_menu();
+
+	g_boot_menu = true;
+	dprintf(ALWAYS, "[BOOT_MENU] M5 action=%d\n", action);
+	switch (action) {
+	case FB_UI_START:
+		g_boot_mode = NORMAL_BOOT;
+		break;
+	case FB_UI_RECOVERY:
+		g_boot_mode = RECOVERY_BOOT;
+		break;
+	case FB_UI_FTRACE:
+		boot_ftrace = true;
+		cmdline_append("androidboot.boot_trace=1");
+		g_boot_mode = NORMAL_BOOT;
+		break;
+	case FB_UI_KMEMLEAK:
+		cmdline_append("kmemleak=on");
+		g_boot_mode = NORMAL_BOOT;
+		break;
+	case FB_UI_POWER_OFF:
+		mt_power_off();
+		break;
+	default:
+		/* 无有效显示内存时保留 USB 救援入口。 */
+		g_boot_mode = FASTBOOT;
+		break;
+	}
+#else
 	int select = 0;  // 0=recovery mode, 1=fastboot.  2=normal boot 3=normal boot + ftrace.4=kmemleak on
 	const char* title_msg = "Select Boot Mode:\n[VOLUME_UP to select.  VOLUME_DOWN is OK.]\n\n";
 
@@ -169,6 +205,7 @@ void boot_mode_menu_select()
 	video_set_cursor(video_get_rows()/2 +8, 0);
 	return;
 #endif
+#endif /* TALIH_FASTBOOT_UI */
 }
 
 BOOL boot_menu_key_trigger(void)

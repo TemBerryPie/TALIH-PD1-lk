@@ -1,10 +1,16 @@
-/* TALIH-PD1 fastboot console. Only the fastboot thread draws or reads keys. */
+/* 选模阶段由平台线程绘制；启动 USB 后只允许 fastboot 线程绘制。 */
 #include <stdint.h>
 #include <string.h>
 #include <video_font.h>
-#include "fastboot_ui.h"
+#include "talih_menu.h"
+#include "talih_zh.h"
 
-#ifndef FB_UI_HOST
+#ifdef FB_UI_HOST
+#define TALIH_BUILD_TAG "M5.0-rc1 host"
+#else
+#include <bootctrl.h>
+#include <part_interface.h>
+#include <platform/partition.h>
 #include <debug.h>
 #include <printf.h>
 #include <arch/ops.h>
@@ -47,13 +53,16 @@ static thread_t *owner;
 #endif
 static uint32_t *pixels;
 static volatile int usb_configured;
-static int shown_usb, selected, active, visible, percent;
+static int shown_usb, active, visible, percent, navigating;
 static uint32_t last_frame, last_command, pressed_at;
 static unsigned previous_key, stable_key;
 static int armed, holding, confirming;
 static unsigned last_step;
 static char operation[31];
-static const char *const actions[] = { "Start Android", "Recovery", "Restart LK", "Power off" };
+#define TR(zh, en) (chinese ? (zh) : (en))
+static const char *const part_names[] = { "boot_a", "boot_b", "super", "expdb" };
+static uint64_t part_sizes[4];
+static const char *early_slot;
 
 /* Camera up is 90 degrees, independent of the boot logo. */
 static int rotation = 90;
@@ -97,19 +106,30 @@ static void box(int x, int y, int w, int h, uint32_t color)
 
 static void text(int x, int y, int scale, uint32_t color, const char *s, int max_chars)
 {
-	while (*s && max_chars-- > 0) {
-		unsigned ch = (unsigned char)*s++;
-		const unsigned char *glyph;
-		int i, j;
-
+	/* 限宽单位为半角字符；只接受 ASCII 和字表中的三字节 UTF-8。 */
+	while (*s && max_chars > 0) {
+		const unsigned char *p = (const unsigned char *)s;
+		unsigned ch = *p;
+		const uint16_t *wide = NULL;
+		int i, j, cells;
+		++s;
+		if ((ch & 0xf0) == 0xe0 && (p[1] & 0xc0) == 0x80 && (p[2] & 0xc0) == 0x80) {
+			wide = talih_zh_glyph(((ch & 15) << 12) | ((p[1] & 63) << 6) | (p[2] & 63));
+			s += 2;
+		}
 		if (ch < 32 || ch > 126)
 			ch = '?';
-		glyph = &mtk_vdo_fntdata[ch * MTK_VFH];
-		for (i = 0; i < MTK_VFH; i++)
-			for (j = 0; j < MTK_VFW; j++)
-				if (glyph[i] & (0x80 >> j))
+		cells = wide ? 2 : 1;
+		if (cells > max_chars || x + cells * 8 * scale > screen_width())
+			break;
+		for (i = 0; i < 16; i++) {
+			unsigned row = wide ? wide[i] : mtk_vdo_fntdata[ch * MTK_VFH + i] << 8;
+			for (j = 0; j < 8 * cells; j++)
+				if (row & (0x8000U >> j))
 					box(x + j * scale, y + i * scale, scale, scale, color);
-		x += MTK_VFW * scale;
+		}
+		x += cells * 8 * scale;
+		max_chars -= cells;
 	}
 }
 
@@ -132,35 +152,61 @@ static void present(int x, int y, int w, int h)
 static void connection(void)
 {
 	int x;
+	if (early_menu) {
+		text(screen_width() - 274, 49, 2, BLUE, "LITTLE KERNEL", 13);
+		return;
+	}
 	shown_usb = usb_configured;
 	x = screen_width() - (shown_usb ? 272 : 304);
 	box(screen_width() - 344, 42, 280, 50, BG);
 	box(x - 28, 59, 12, 12, shown_usb ? GREEN : AMBER);
-	text(x, 49, 2, WHITE, shown_usb ? "USB connected" : "Waiting for USB", 15);
+	text(x, 49, 2, WHITE, shown_usb ? TR("USB 已连接", "USB connected") : TR("等待连接 USB", "Waiting for USB"), 15);
 	present(screen_width() - 344, 42, 280, 50);
 }
 
 static void slot(void)
 {
-	const char *value = fastboot_get_var("current-slot");
+	const char *value = early_menu ? early_slot : fastboot_get_var("current-slot");
+	if (!value)
+		value = "";
+	if (*value == '_')
+		++value;
 	box(64, 244, 462, 36, BG);
-	text(64, 246, 2, MUTED, "Active slot", 11);
+	text(64, 246, 2, MUTED, TR("当前槽位", "Active slot"), 11);
 	text(268, 246, 2, GREEN, *value == 'b' ? "B" : *value == 'a' ? "A" : "-", 1);
 	present(64, 244, 462, 36);
 }
 
+static int info_page(void)
+{
+	return page == PAGE_DEVICE || page == PAGE_PARTS;
+}
+
 static void menu(void)
 {
-	int i;
-	for (i = 0; i < 4; i++) {
-		int y = 334 + 77 * i;
-		int focus = selected == i;
-		box(64, y, portrait() ? 672 : 400, 66, focus ? (confirming ? AMBER : BLUE) : PANEL);
-		text(88, y + 10, 3, focus ? BG : WHITE, actions[i], 14);
-		if (focus)
-			text(portrait() ? 688 : 416, y + 10, 3, BG, ">", 1);
+	const struct menu_page_data *data = current_page();
+	int i, start = (selected / 5) * 5;
+	int width = portrait() ? 672 : 400;
+	if (info_page()) {
+		int y = portrait() ? 884 : 586;
+		box(64, y, content_width(), 54, BLUE);
+		text(84, y + 3, 3, BG, caption(FB_UI_BACK), 12);
+		text(screen_width() - 100, y + 11, 2, BG, "<", 1);
+		present(64, y, content_width(), 54);
+		return;
 	}
-	present(64, 334, portrait() ? 672 : 400, 297);
+	box(64, 334, width, 306, BG);
+	for (i = start; i < start + 5 && i < (int)data->count; i++) {
+		int y = 334 + 63 * (i - start);
+		int focus = selected == i;
+		const char *label = caption(data->items[i]);
+		int scale = !portrait() && data->items[i] == FB_UI_KMEMLEAK && !chinese ? 2 : 3;
+		box(64, y, width, 54, focus ? (confirming ? AMBER : BLUE) : PANEL);
+		text(84, y + 27 - 8 * scale, scale, focus ? BG : WHITE, label, (width - 60) / (8 * scale));
+		if (focus)
+			text(64 + width - 36, y + 11, 2, BG, ">", 1);
+	}
+	present(64, 334, width, 306);
 }
 
 static void footer(const char *hint, uint32_t color)
@@ -173,8 +219,13 @@ static void footer(const char *hint, uint32_t color)
 
 static void keys_hint(void)
 {
-	footer(portrait() ? "VOL +/-  Move    POWER  Hold 3s, release" :
-	       "VOL +/-  Move       Hold POWER for 3s, release to select", MUTED);
+	if (info_page())
+		footer(TR("电源键返回上级", "POWER  Back"), MUTED);
+	else if (is_navigation(focused()))
+		footer(TR("音量键选择    /    电源键确认", "VOL +/-  Move    POWER  Select"), MUTED);
+	else
+		footer(TR("音量键选择    /    长按电源键三秒后松开确认",
+		          "VOL +/-  Move    POWER  Hold 3s, release"), MUTED);
 }
 
 static void progress_bar(unsigned value, uint32_t color)
@@ -200,9 +251,10 @@ static void status(const char *label, uint32_t color, const char *detail)
 static void header(void)
 {
 	box(64, 126, content_width(), 154, BG);
-	text(64, 136, portrait() ? 4 : 6, WHITE, "FASTBOOT", 8);
-	text(portrait() ? 372 : 538, 164, 2, BLUE, "LITTLE KERNEL   /   M4", 29);
-	text(portrait() ? 372 : 538, 206, 2, MUTED, "MT8788  /  UFS  /  VAB", 29);
+	const struct menu_page_data *data = current_page();
+	text(64, 136, portrait() ? 3 : 5, WHITE, chinese ? data->zh : data->en, 10);
+	text(portrait() ? 348 : 538, 164, 2, BLUE, TALIH_BUILD_TAG, 24);
+	text(portrait() ? 348 : 538, 206, 2, MUTED, "MT8788  /  UFS  /  VAB", 29);
 	slot();
 	present(64, 126, content_width(), 154);
 }
@@ -226,10 +278,9 @@ static void countdown(enum fb_ui_action action, unsigned elapsed, int local)
 	if (!elapsed) {
 		box(64, 126, content_width(), 154, PANEL);
 		box(64, 126, 8, 154, AMBER);
-		text(218, 145, 3, WHITE, actions[action - FB_UI_START], 18);
-		text(218, 201, 2, MUTED, local ?
-		     (portrait() ? "Hold POWER / Release to cancel" : "Keep holding POWER   /   Release to cancel") :
-		     "Reboot requested by USB", 47);
+		text(218, 145, 3, WHITE, caption(action), 18);
+		text(218, 201, 2, MUTED, local ? TR("长按电源键 / 松开取消", "Hold POWER / Release to cancel") :
+		     TR("USB 重启", "Reboot requested by USB"), width / 16);
 		present(64, 126, content_width(), 154);
 	}
 	seconds = (CONFIRM_MS - elapsed + 999) / 1000;
@@ -243,8 +294,7 @@ static void countdown(enum fb_ui_action action, unsigned elapsed, int local)
 	present(218, 248, width, 10);
 	if (!seconds && local) {
 		box(218, 201, width, 34, PANEL);
-		text(218, 201, 2, GREEN, portrait() ? "Release POWER / VOL to cancel" :
-		     "Release POWER to confirm   /   VOL to cancel", 47);
+		text(218, 201, 2, GREEN, TR("松开确认 / 音量键取消", "Release POWER / VOL to cancel"), width / 16);
 		present(218, 201, width, 34);
 	}
 }
@@ -256,9 +306,9 @@ void fb_ui_reboot_countdown(enum fb_ui_action action)
 	if (action < FB_UI_START || action > FB_UI_RESTART)
 		return;
 	if (pixels) {
-		selected = action - FB_UI_START;
+		open_page(PAGE_USB, action);
 		menu();
-		footer("Restarting   /   Please wait", AMBER);
+		footer(TR("重启", "Restarting   /   Please wait"), AMBER);
 		connection();
 	}
 	do {
@@ -279,6 +329,89 @@ static void cancel_hold(void)
 	keys_hint();
 }
 
+static void read_sizes(void)
+{
+#ifndef FB_UI_HOST
+	int i, j;
+	/* 按索引只读枚举 GPT，不经可能调用 get_suffix() 的别名查找。 */
+	memset(part_sizes, 0, sizeof(part_sizes));
+	for (i = 0; i < PART_MAX_COUNT; ++i) {
+		char *name = NULL;
+		if (partition_get_name(i, &name) || !name)
+			continue;
+		for (j = 0; j < 4; ++j)
+			if (!strcmp(name, part_names[j]))
+				part_sizes[j] = partition_get_size(i);
+	}
+#endif
+}
+
+static void information(void)
+{
+	static const char *const keys[] = { "Model", "Platform", "Display", "Build" };
+	static const char *const values[] = {
+		"XPad 2023 / TALIH-PD1", "MT8788 / UFS / VAB", "HX83102P / 1600 x 2176", TALIH_BUILD_TAG
+	};
+	int i, step = portrait() ? 132 : 59;
+	for (i = 0; i < 4; i++) {
+		char size[24];
+		int y = 334 + i * step;
+		const char *label = keys[i], *value = values[i];
+		if (page == PAGE_PARTS) {
+			uint64_t n = part_sizes[i];
+			label = part_names[i];
+			value = "N/A";
+			if (n && n != (uint64_t)-1) {
+				snprintf(size, sizeof(size), "%u MiB", (unsigned)(n >> 20));
+				value = size;
+			}
+		}
+		box(64, y, content_width(), step - 6, PANEL);
+		text(84, y + (portrait() ? 18 : 10), 2, MUTED, label, 16);
+		text(portrait() ? 84 : 420, y + (portrait() ? 70 : 10), 2, WHITE, value, 30);
+	}
+	present(64, 334, content_width(), 4 * step);
+}
+
+static void details(void)
+{
+	const char *line = early_menu ? TR("启动管理器", "Boot manager") : "LK Fastboot / USB";
+	const char *extra = NULL;
+	int x = panel_x(), y = panel_y();
+	if (page == PAGE_USB)
+		return;
+	if (info_page()) {
+		information();
+		return;
+	}
+	switch (focused()) {
+	case FB_UI_START:
+		line = TR("默认启动", "Default boot");
+		extra = "Android / VAB";
+		break;
+	case FB_UI_RECOVERY: line = "Android Recovery"; break;
+	case FB_UI_FASTBOOT: line = "LK Fastboot / USB"; break;
+	case FB_UI_DEVICE: line = "TALIH-PD1 / MT8788"; break;
+	case FB_UI_PARTITIONS: line = "GPT / UFS"; break;
+	case FB_UI_DEBUG: line = "ftrace / kmemleak"; break;
+	case FB_UI_LANGUAGE: line = TR("仅本次有效", "This session only"); break;
+	case FB_UI_FTRACE:
+	case FB_UI_KMEMLEAK:
+		line = TR("仅本次有效", "This boot only");
+		extra = focused() == FB_UI_FTRACE ? "androidboot.boot_trace=1" : "kmemleak=on";
+		break;
+	default: break;
+	}
+	box(x, y, panel_width(), panel_height(), PANEL);
+	text(x + 24, y + 24, 2, GREEN, caption(focused()), 29);
+	text(x + 24, y + 80, 2, WHITE, line, 29);
+	if (extra)
+		text(x + 24, y + 130, 2, MUTED, extra, 29);
+	text(x + 24, y + panel_height() - 62, 2, MUTED, is_navigation(focused()) ?
+	     TR("电源键确认", "Press POWER") : TR("长按电源键三秒后松开确认", "Hold POWER 3s, then release"), 29);
+	present(x, y, panel_width(), panel_height());
+}
+
 static void draw_screen(void)
 {
 	int i;
@@ -291,39 +424,87 @@ static void draw_screen(void)
 	text(132, 49, 2, WHITE, portrait() ? "TALIH-PD1" : "TALIH-PD1   /   XPAD 2023", 28);
 	box(64, 111, content_width(), 2, LINE);
 	header();
-	text(64, 290, 2, MUTED, "BOOT OPTIONS", 18);
-	text(panel_x(), panel_y() - 44, 2, MUTED, "ACTIVITY", 20);
+	if (info_page()) {
+		text(64, 290, 2, MUTED, page == PAGE_PARTS ? "GPT / UFS" : "TALIH-PD1", 16);
+	} else {
+		text(64, 290, 2, MUTED, TR("请选择", "BOOT OPTIONS"), 18);
+		text(panel_x(), panel_y() - 44, 2, MUTED, page == PAGE_USB ?
+		     TR("操作", "ACTIVITY") : TR("信息", "DETAILS"), 20);
+	}
 	box(64, portrait() ? 975 : 674, content_width(), 2, LINE);
 	connection();
 	menu();
-	status("Ready", GREEN, "Waiting for a command");
+	if (page == PAGE_USB) {
+		operation[0] = 0;
+		status(TR("就绪", "Ready"), GREEN, TR("等待 USB 操作", "Waiting for a command"));
+	} else {
+		details();
+	}
 	keys_hint();
+	present(0, 0, screen_width(), screen_height());
 }
 
-void fb_ui_init(void)
+static int start_ui(int early)
 {
+	early_menu = early;
+	open_page(early ? PAGE_BOOT : PAGE_USB, FB_UI_START);
+	armed = holding = confirming = navigating = active = visible = 0;
+	previous_key = stable_key = 0;
 #ifndef FB_UI_HOST
 	uint32_t *base = mt_get_fb_addr();
 	if (!base || mt_get_fb_size() != PAGE_BYTES || DISP_GetScreenWidth() != STRIDE ||
 	    DISP_GetScreenHeight() != WIDTH * 2 || DISP_GetFBRamSize() < 2 * PAGE_BYTES) {
 		dprintf(CRITICAL, "[FBUI] no compatible framebuffer, USB only\n");
-		return;
+		return 0;
 	}
+	if (early)
+		early_slot = bcab_cached_suffix();
 	/* BOOT_MENU_LAYER is the second page, above the boot logo. */
 	pixels = base + PAGE_BYTES / sizeof(*base);
 	owner = current_thread;
 #endif
 	last_command = current_time();
+	snprintf(rotation_value, sizeof(rotation_value), "%d", rotation);
 	draw_screen();
 	fb_rotation_init(last_command);
 #ifndef FB_UI_HOST
 	mt_disp_update(0, 0, STRIDE, WIDTH * 2);
-	fastboot_publish("talih-ui", "M4");
+	dprintf(ALWAYS, "[FBUI] %s %s overlay=%p rot=%d\n", TALIH_BUILD_TAG,
+		early ? "boot menu" : "fastboot", pixels, rotation);
+#endif
+	return 1;
+}
+
+void fb_ui_init(void)
+{
+	if (!start_ui(0))
+		return;
+#ifndef FB_UI_HOST
+	fastboot_publish("talih-ui", "M5");
 	fastboot_publish("talih-rotation", rotation_value);
 	fastboot_publish("talih-gravity", fb_rotation_gravity());
-	dprintf(ALWAYS, "[FBUI] M4 ready: overlay=%p 1600x2176 rot=90\n", pixels);
 #endif
 }
+
+#ifndef FB_UI_HOST
+enum fb_ui_action talih_boot_menu(void)
+{
+	enum fb_ui_action action;
+	if (!start_ui(1))
+		return FB_UI_FASTBOOT;
+	do {
+		thread_sleep(50);
+		action = fb_ui_poll();
+	} while (action == FB_UI_NONE);
+	fb_ui_shutdown();
+	/* 清掉独立的菜单层，恢复透明，不触碰第一页的 Logo。 */
+	memset(pixels, 0, PAGE_BYTES);
+	arch_clean_cache_range((addr_t)pixels, PAGE_BYTES);
+	pixels = NULL;
+	owner = NULL;
+	return action;
+}
+#endif
 
 void fb_ui_usb(int online)
 {
@@ -353,9 +534,9 @@ enum fb_ui_action fb_ui_poll(void)
 	uint32_t now = current_time();
 	if (!pixels || active)
 		return FB_UI_NONE;
-	if (usb_configured != shown_usb)
+	if (!early_menu && usb_configured != shown_usb)
 		connection();
-	if (now - last_command < 1500)
+	if (!early_menu && now - last_command < 1500)
 		return FB_UI_NONE;
 	key = keys();
 	if (!key && !previous_key && !holding) {
@@ -364,7 +545,6 @@ enum fb_ui_action fb_ui_poll(void)
 			rotation = next;
 			snprintf(rotation_value, sizeof(rotation_value), "%d", rotation);
 			draw_screen();
-			present(0, 0, screen_width(), screen_height());
 		}
 	}
 	if (key != previous_key) {
@@ -380,7 +560,7 @@ enum fb_ui_action fb_ui_poll(void)
 	}
 	if (key == stable_key) {
 		if (holding && !confirming) {
-			countdown(FB_UI_START + selected, now - pressed_at, 1);
+			countdown(focused(), now - pressed_at, 1);
 			if (now - pressed_at >= CONFIRM_MS) {
 				confirming = 1;
 				menu();
@@ -389,19 +569,37 @@ enum fb_ui_action fb_ui_poll(void)
 		return FB_UI_NONE;
 	}
 	stable_key = key;
-	if (confirming && !key)
-		return (enum fb_ui_action)(FB_UI_START + selected);
+	if (confirming && !key) {
+		holding = confirming = armed = 0;
+		return focused();
+	}
+	if (navigating && !key) {
+		navigating = 0;
+		navigate(focused());
+		if (page == PAGE_PARTS)
+			read_sizes();
+		draw_screen();
+		return FB_UI_NONE;
+	}
+	navigating = 0;
 	cancel_hold();
 	if (key && (key & (key - 1))) {
 		armed = 0;
 	} else if (key == KEY_UP || key == KEY_DOWN) {
-		selected = (selected + (key == KEY_UP ? 3 : 1)) % 4;
+		int count = current_page()->count;
+		selected = (selected + (key == KEY_UP ? count - 1 : 1)) % count;
 		menu();
+		details();
+		keys_hint();
 	} else if (key == KEY_POWER) {
-		holding = 1;
-		pressed_at = now;
-		countdown(FB_UI_START + selected, 0, 1);
-		footer("Local selection   /   VOL to cancel", AMBER);
+		if (is_navigation(focused())) {
+			navigating = 1;
+		} else {
+			holding = 1;
+			pressed_at = now;
+			countdown(focused(), 0, 1);
+			footer(TR("音量键取消", "Local selection   /   VOL to cancel"), AMBER);
+		}
 	}
 	return FB_UI_NONE;
 }
@@ -412,8 +610,12 @@ void fb_ui_begin(const char *command)
 	if (!pixels)
 		return;
 	active = 1;
-	armed = 0;
+	armed = navigating = 0;
 	cancel_hold();
+	if (page != PAGE_USB) {
+		open_page(PAGE_USB, FB_UI_START);
+		draw_screen();
+	}
 	/* Keep automatic getvar probes from hiding the last transfer result. */
 	visible = strncmp(command, "getvar:", 7) || now - last_command >= 1500;
 	if (!visible)
@@ -424,8 +626,8 @@ void fb_ui_begin(const char *command)
 	snprintf(operation, sizeof(operation), "%s", !strncmp(command, "oem ", 4) ? "OEM command" : command);
 	percent = -1;
 	last_frame = now;
-	status("Working", BLUE, "");
-	footer(portrait() ? "USB busy   /   Keep cable connected" :
+	status(TR("处理中", "Working"), BLUE, "");
+	footer(chinese ? "USB 传输中" : portrait() ? "USB busy   /   Keep cable connected" :
 	       "USB operation in progress   /   Keep cable connected", AMBER);
 }
 
@@ -450,9 +652,9 @@ void fb_ui_progress(uint64_t done, uint64_t total)
 	percent = value;
 	snprintf(line, sizeof(line), "%u%%   %u / %u MiB", (unsigned)value,
 		 (unsigned)(done >> 20), (unsigned)(total >> 20));
-	box(panel_x() + 30, panel_y() + 142, 454, 40, PANEL);
+	box(panel_x() + 30, panel_y() + 142, panel_width() - 52, 40, PANEL);
 	text(panel_x() + 30, panel_y() + 142, 2, WHITE, line, 28);
-	present(panel_x() + 30, panel_y() + 142, 454, 40);
+	present(panel_x() + 30, panel_y() + 142, panel_width() - 52, 40);
 	progress_bar(value, BLUE);
 }
 
@@ -462,10 +664,12 @@ void fb_ui_end(int success, const char *message)
 		return;
 	active = 0;
 	last_command = current_time();
+	if (shown_usb != usb_configured)
+		connection();
 	if (!visible)
 		return;
-	status(success ? "Complete" : "Failed", success ? GREEN : RED,
-	       success ? "Ready for next command" : message ? message : "Transfer stopped");
+	status(success ? TR("完成", "Complete") : TR("失败", "Failed"), success ? GREEN : RED,
+	       success ? TR("就绪", "Ready for next command") : message ? message : "Transfer stopped");
 	if (success)
 		progress_bar(100, GREEN);
 	if (!strncmp(operation, "set_active", 10))
