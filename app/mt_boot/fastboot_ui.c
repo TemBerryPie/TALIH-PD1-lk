@@ -196,6 +196,17 @@ static int info_page(void)
 	return page == PAGE_DEVICE || page == PAGE_PARTS;
 }
 
+static void item_text(int x, int y, int scale, uint32_t color, enum fb_ui_action action, int cells)
+{
+	text(x, y, scale, color, caption(action), cells);
+	if (is_bank_entry(action) && bank_page.state == TALIH_BANK_VALID) {
+		/* Keep the side and number prominent; the narrow list still fits 16 ASCII cells at 2x. */
+		int label_scale = cells < 3 + 16 ? 2 : scale;
+		text(x + 3 * 8 * scale, y + 8 * (scale - label_scale), label_scale, color,
+		     bank_page.labels[action - FB_UI_BANK_1], 16);
+	}
+}
+
 static void menu(void)
 {
 	const struct menu_page_data *data = current_page();
@@ -219,7 +230,7 @@ static void menu(void)
 		uint32_t fill = disabled ? LINE : confirming ? AMBER : BLUE;
 		uint32_t ink = disabled ? MUTED : focus ? BG : WHITE;
 		box(64, y, width, height, focus ? fill : PANEL);
-		text(84, center - 8 * scale, scale, ink, caption(action), (width - 60) / (8 * scale));
+		item_text(84, center - 8 * scale, scale, ink, action, (width - 60) / (8 * scale));
 		if (focus)
 			text(64 + width - 36, center - 16, 2, ink, ">", 1);
 	}
@@ -410,7 +421,7 @@ static void countdown(enum fb_ui_action action, unsigned elapsed, int local)
 	if (!elapsed) {
 		box(64, 126, content_width(), 154, PANEL);
 		box(64, 126, 8, 154, AMBER);
-		text(218, 145, 3, WHITE, caption(action), 18);
+		item_text(218, 145, 3, WHITE, action, width / 24);
 		text(218, 201, 2, MUTED, local ? TR("长按电源键 / 松开取消", "Hold POWER / Release to cancel") :
 		     TR("USB 重启", "Reboot requested by USB"), width / 16);
 		present(64, 126, content_width(), 154);
@@ -515,6 +526,20 @@ static const char *entry_status(enum talih_entry_state state)
 	}
 }
 
+static const char *bank_status(unsigned index)
+{
+	switch (bank_page.state) {
+	case TALIH_BANK_VALID:
+		return bank_page.entries[index] == TALIH_ENTRY_MISSING ? TR("空白", "Empty") :
+		       entry_status(bank_page.entries[index]);
+	case TALIH_BANK_BLANK: return TR("载体空白", "Blank carrier");
+	case TALIH_BANK_VENDOR: return TR("载体非空: 标准 vendor", "Not empty: standard vendor");
+	case TALIH_BANK_FOREIGN: return TR("载体非空: 未知内容", "Not empty: unknown data");
+	case TALIH_BANK_INVALID: return TR("Boot Bank 损坏", "Damaged Boot Bank");
+	default: return TR("载体不可用", "Carrier unavailable");
+	}
+}
+
 static void details(void)
 {
 	enum fb_ui_action action = focused();
@@ -530,6 +555,23 @@ static void details(void)
 	}
 	switch (action) {
 	case FB_UI_ENTRIES:
+		line = "Boot Bank B / A  +  LP";
+		extra = TR("仅本次启动", "This boot only");
+		break;
+	case FB_UI_SOURCE_B:
+	case FB_UI_SOURCE_A:
+		line = action == FB_UI_SOURCE_B ? "B1 - B4" : "A1 - A4";
+		extra = TR("仅本次启动", "This boot only");
+		break;
+	case FB_UI_BANK_1:
+	case FB_UI_BANK_2:
+	case FB_UI_BANK_3:
+	case FB_UI_BANK_4:
+		line = bank_status(action - FB_UI_BANK_1);
+		if (!disabled)
+			extra = TR("仅本次启动", "This boot only");
+		break;
+	case FB_UI_SOURCE_LP:
 		line = "4 x 32 MiB";
 		extra = TR("仅本次启动", "This boot only");
 		break;
@@ -556,8 +598,10 @@ static void details(void)
 		extra = action == FB_UI_FTRACE ? "androidboot.boot_trace=1" : "kmemleak=on";
 		break;
 	case FB_UI_BACK:
-		if (page == PAGE_ENTRIES)
+		if (page == PAGE_SOURCES)
 			line = caption(FB_UI_ADVANCED);
+		else if (page == PAGE_ENTRIES || page == PAGE_BANK_B || page == PAGE_BANK_A)
+			line = TR(pages[PAGE_SOURCES].zh, pages[PAGE_SOURCES].en);
 		break;
 	default: break;
 	}
@@ -568,7 +612,7 @@ static void details(void)
 	else
 		hint = TR("长按电源键三秒后松开确认", "Hold POWER 3s, then release");
 	box(x, y, panel_width(), panel_height(), PANEL);
-	text(x + 24, y + 24, 2, disabled ? MUTED : GREEN, caption(action), 29);
+	item_text(x + 24, y + 24, 2, disabled ? MUTED : GREEN, action, 29);
 	text(x + 24, y + 80, 2, WHITE, line, 29);
 	if (extra)
 		text(x + 24, y + 130, 2, MUTED, extra, 29);
@@ -648,11 +692,9 @@ void fb_ui_init(void)
 {
 	if (!start_ui(0))
 		return;
-#ifndef FB_UI_HOST
-	fastboot_publish("talih-ui", "M7");
+	fastboot_publish("talih-ui", "M9");
 	fastboot_publish("talih-rotation", rotation_value);
 	fastboot_publish("talih-gravity", fb_rotation_gravity());
-#endif
 }
 
 #ifndef FB_UI_HOST

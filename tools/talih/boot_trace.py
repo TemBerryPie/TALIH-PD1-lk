@@ -60,9 +60,9 @@ def _event(line):
         return {"event": "ram_preloaded"}
     if re.fullmatch(rb"\[RAMBOOT\] prepared kernel=[0-9a-f]+ ramdisk=[0-9a-f]+ dtb=[0-9a-f]+", line):
         return {"event": "ram_prepared"}
-    if m := re.fullmatch(rb"\[ENTRY\] loading (lkboot_[1-4]) on _[ab]", line):
+    if m := re.fullmatch(rb"\[ENTRY\] loading (lkboot_[1-4]|bank_[ab][1-4]) on _[ab]", line):
         return {"event": "entry_load", "source": m[1].decode("ascii")}
-    if m := re.fullmatch(rb"\[ENTRY\] prepared (lkboot_[1-4]), one boot only", line):
+    if m := re.fullmatch(rb"\[ENTRY\] prepared (lkboot_[1-4]|bank_[ab][1-4]), one boot only", line):
         return {"event": "entry_prepared", "source": m[1].decode("ascii")}
     if re.fullmatch(rb"booting linux @ 0x[0-9a-f]+, ramdisk @ 0x[0-9a-f]+ \(\d+\)", line):
         return {"event": "linux_prepare"}

@@ -617,6 +617,37 @@ void cmd_getvar(const char *arg, void *data, unsigned sz)
 		return;
 	}
 #ifdef TALIH_PD1
+	if (!strncmp(arg, "talih-bank-check:", sizeof("talih-bank-check:") - 1)) {
+		static const char hex[] = "0123456789abcdef";
+		const char *id = arg + sizeof("talih-bank-check:") - 1;
+		uint8_t digest[32];
+		unsigned i;
+		int bytes;
+		extern unsigned download_max;
+		/* 仅在已预留的下载区还原和预检，不选中、不引导、不写存储。 */
+		if (*id < '1' || *id > '4' || id[1] || data != target_get_scratch_address()) {
+			fastboot_fail("Invalid bank check request");
+			return;
+		}
+		bytes = talih_bank_staged(data, sz, download_max, *id - '1', digest);
+		if (bytes < 0 || talih_validate_preloaded((uint8_t *)data + sz, bytes)) {
+			fastboot_fail("Staged bank or boot image invalid");
+			return;
+		}
+		/* 完整摘要已在设备上比对，返回前 16 字节供主机识别。 */
+		for (i = 0; i < 16; i++) {
+			response[i * 2] = hex[digest[i] >> 4];
+			response[i * 2 + 1] = hex[digest[i] & 15];
+		}
+		response[32] = 0;
+		fastboot_okay(response);
+		return;
+	}
+	if (!strcmp(arg, "talih-banks")) {
+		talih_bank_summary(response, sizeof(response));
+		fastboot_okay(response);
+		return;
+	}
 	if (!strcmp(arg, "talih-entries")) {
 		talih_entry_summary(response, sizeof(response));
 		fastboot_okay(response);

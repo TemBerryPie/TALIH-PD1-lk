@@ -29,7 +29,7 @@ OBJS += \
 ifeq ($(TARGET),tb8788p1_64_wifi)
 DEFINES += TALIH_FASTBOOT_UI
 OBJS += $(LOCAL_DIR)/fastboot_ui.o $(LOCAL_DIR)/fastboot_rotation.o \
-	$(LOCAL_DIR)/talih_entries.o $(LOCAL_DIR)/talih_trial.o
+		$(LOCAL_DIR)/talih_entries.o $(LOCAL_DIR)/talih_trial.o $(LOCAL_DIR)/talih_bank.o
 endif
 
 ifeq ($(strip $(TALIH_LP_SUPPORT)),yes)

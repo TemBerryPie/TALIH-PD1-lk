@@ -36,6 +36,12 @@ void boot_mode_menu_select()
 	g_boot_menu = true;
 	dprintf(ALWAYS, "[BOOT_MENU] action=%d\n", action);
 	switch (action) {
+	case FB_UI_BANK_1:
+	case FB_UI_BANK_2:
+	case FB_UI_BANK_3:
+	case FB_UI_BANK_4:
+		g_boot_mode = talih_select_bank(action - FB_UI_BANK_1) ? FASTBOOT : NORMAL_BOOT;
+		break;
 	case FB_UI_ENTRY_1:
 	case FB_UI_ENTRY_2:
 	case FB_UI_ENTRY_3:

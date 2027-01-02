@@ -8,7 +8,12 @@
 #define TALIH_FASTBOOT_UI
 static unsigned mock_keys;
 static uint32_t now;
-static const char *mock_slot = "a";
+static const char *mock_slot = "a", *mock_ui;
+static void fastboot_publish(const char *name, const char *value)
+{
+	if (!strcmp(name, "talih-ui"))
+		mock_ui = value;
+}
 static uint32_t current_time(void) { return now; }
 static void thread_sleep(unsigned ms) { now += ms; }
 static const char *fastboot_get_var(const char *name)
@@ -45,13 +50,26 @@ static int mxc_ctrl(uint8_t value)
 #include "../fastboot_rotation.c"
 #include "../fastboot_ui.c"
 
-static unsigned scans;
-static int mock_scan_error;
+static unsigned scans, bank_scans;
+static int mock_scan_error, mock_bank_error;
 static enum talih_entry_state mock_entries[TALIH_ENTRY_COUNT];
+static struct talih_bank_page mock_bank;
+static char scanned_side;
+
+void talih_bank_menu(char side, struct talih_bank_page *out)
+{
+	assert(early_menu && page == PAGE_SOURCES && !mock_keys);
+	assert((side == 'b' && focused() == FB_UI_SOURCE_B) ||
+	       (side == 'a' && focused() == FB_UI_SOURCE_A));
+	bank_scans++;
+	scanned_side = side;
+	if (!mock_bank_error)
+		*out = mock_bank;
+}
 
 void talih_menu_scan(enum talih_entry_state states[TALIH_ENTRY_COUNT])
 {
-	assert(early_menu);
+	assert(early_menu && page == PAGE_SOURCES && focused() == FB_UI_SOURCE_LP && !mock_keys);
 	scans++;
 	if (!mock_scan_error)
 		memcpy(states, mock_entries, sizeof(mock_entries));
@@ -249,10 +267,11 @@ static void test_manager(const char *prefix)
 	tap(KEY_POWER);
 	assert(page == PAGE_ADVANCED && current_page()->count == 4);
 	for (i = 0; i < 4; i++) {
-		assert(focused() != FB_UI_DEBUG && focused() != FB_UI_ENTRIES && !is_entry(focused()));
+		assert(focused() == FB_UI_DEVICE || focused() == FB_UI_PARTITIONS ||
+		       focused() == FB_UI_LANGUAGE || focused() == FB_UI_BACK);
 		tap(KEY_DOWN);
 	}
-	assert(focused() == FB_UI_DEVICE && !scans);
+	assert(focused() == FB_UI_DEVICE && !scans && !bank_scans);
 	tap(KEY_UP);
 	assert(focused() == FB_UI_BACK);
 	tap(KEY_POWER);
@@ -292,17 +311,41 @@ static void enter_advanced(void)
 	assert(page == PAGE_ADVANCED && focused() == FB_UI_ENTRIES && scans == before);
 }
 
+static void enter_sources(void)
+{
+	unsigned lp = scans, banks = bank_scans;
+	assert(page == PAGE_ADVANCED && focused() == FB_UI_ENTRIES);
+	tap(KEY_POWER);
+	assert(page == PAGE_SOURCES && focused() == FB_UI_SOURCE_B && current_page()->count == 4);
+	assert(scans == lp && bank_scans == banks);
+}
+
+static void choose_lp(void)
+{
+	enter_sources();
+	tap(KEY_DOWN);
+	assert(focused() == FB_UI_SOURCE_A);
+	tap(KEY_DOWN);
+	assert(focused() == FB_UI_SOURCE_LP);
+}
+
 static void check_disabled(unsigned index)
 {
 	struct rectangle row = transform(64, 334 + 63 * index, 1, 1);
-	assert(page == PAGE_ENTRIES && focused() == FB_UI_ENTRY_1 + index);
-	assert(!strcmp(caption(focused()), talih_entry_name(index)));
-	assert(entry_states[index] != TALIH_ENTRY_READY && pixels[row.y * STRIDE + row.x] == LINE);
+	enum menu_page before = page;
+	enum fb_ui_action action = focused();
+	if (page == PAGE_ENTRIES) {
+		assert(action == FB_UI_ENTRY_1 + index && entry_states[index] != TALIH_ENTRY_READY);
+		assert(!strcmp(caption(action), talih_entry_name(index)));
+	} else {
+		assert((page == PAGE_BANK_B || page == PAGE_BANK_A) && action == FB_UI_BANK_1 + index);
+	}
+	assert(entry_disabled(action) && pixels[row.y * STRIDE + row.x] == LINE);
 	key(KEY_POWER);
 	assert(sample(KEY_POWER, CONFIRM_MS + 500) == FB_UI_NONE);
 	assert(!holding && !confirming && !navigating);
 	key(0);
-	assert(page == PAGE_ENTRIES && focused() == FB_UI_ENTRY_1 + index);
+	assert(page == before && focused() == action);
 }
 
 static void test_entries(const char *prefix)
@@ -314,8 +357,11 @@ static void test_entries(const char *prefix)
 	enter_advanced();
 	assert(chinese && !strcmp(caption(focused()), "其它启动项"));
 	screen_preview(prefix, "advanced");
+	choose_lp();
+	assert(!strcmp(caption(focused()), "逻辑分区 LP"));
+	screen_preview(prefix, "sources-lp");
 	key(KEY_POWER);
-	assert(!scans);
+	assert(!scans && !bank_scans);
 	key(0);
 	assert(scans == 1 && current_page()->count == TALIH_ENTRY_COUNT + 1);
 	assert(!memcmp(entry_states, mock_entries, sizeof(mock_entries)));
@@ -326,7 +372,7 @@ static void test_entries(const char *prefix)
 	}
 	assert(focused() == FB_UI_BACK);
 	tap(KEY_POWER);
-	assert(page == PAGE_ADVANCED && focused() == FB_UI_ENTRIES && scans == 1);
+	assert(page == PAGE_SOURCES && focused() == FB_UI_SOURCE_LP && scans == 1);
 
 	mock_entries[0] = TALIH_ENTRY_UNAVAILABLE;
 	mock_entries[1] = TALIH_ENTRY_INVALID;
@@ -361,6 +407,11 @@ static void test_entries(const char *prefix)
 	tap(KEY_DOWN);
 	tap(KEY_DOWN);
 	tap(KEY_POWER);
+	assert(page == PAGE_SOURCES && focused() == FB_UI_SOURCE_LP);
+	tap(KEY_DOWN);
+	assert(focused() == FB_UI_BACK);
+	tap(KEY_POWER);
+	assert(page == PAGE_ADVANCED && focused() == FB_UI_ENTRIES);
 	tap(KEY_UP);
 	tap(KEY_UP);
 	assert(focused() == FB_UI_LANGUAGE);
@@ -369,6 +420,8 @@ static void test_entries(const char *prefix)
 	tap(KEY_DOWN);
 	assert(!chinese && !strcmp(caption(focused()), "Boot images") && scans == 2);
 	mock_scan_error = 1;
+	choose_lp();
+	screen_preview(prefix, "sources-en");
 	tap(KEY_POWER);
 	mock_scan_error = 0;
 	for (i = 0; i < TALIH_ENTRY_COUNT; ++i)
@@ -383,6 +436,7 @@ static void test_entries(const char *prefix)
 	for (i = 0; i < TALIH_ENTRY_COUNT; ++i) {
 		mock_entries[i] = TALIH_ENTRY_READY;
 		enter_advanced();
+		choose_lp();
 		tap(KEY_POWER);
 		for (unsigned j = 0; j < i; ++j)
 			tap(KEY_DOWN);
@@ -398,9 +452,157 @@ static void test_entries(const char *prefix)
 	fb_ui_init();
 	navigate(FB_UI_ENTRIES);
 	assert(page == PAGE_USB && entry_disabled(FB_UI_ENTRY_4) && scans == 3 + TALIH_ENTRY_COUNT);
+	assert(!bank_scans);
 	fb_ui_shutdown();
 	chinese = 1;
 	puts("PASS: early boot images, lazy scans, disabled states, rotation, cancellation, four actions and USB isolation");
+}
+
+/* Check all 16 cells in the actual details panel, including the last glyph. */
+static void check_bank_label(const char *label)
+{
+	assert(strlen(label) == 16);
+	for (unsigned i = 0; i < 16; i++) {
+		for (int y = 0; y < 16; y++) {
+			unsigned bits = mtk_vdo_fntdata[(unsigned char)label[i] * MTK_VFH + y];
+			for (int x = 0; x < 8; x++) {
+				struct rectangle r = transform(panel_x() + 24 + (3 + i) * 16 + 2*x,
+				                               panel_y() + 24 + 2*y, 1, 1);
+				assert(pixels[r.y * STRIDE + r.x] == (bits & (128U >> x) ? GREEN : PANEL));
+			}
+		}
+	}
+}
+
+static void test_banks(const char *prefix)
+{
+	static const struct {
+		enum talih_bank_state state;
+		const char *zh, *en, *preview;
+	} blocked[] = {
+		{ TALIH_BANK_UNAVAILABLE, "载体不可用", "Carrier unavailable", "bank-unavailable" },
+		{ TALIH_BANK_BLANK, "载体空白", "Blank carrier", "bank-blank" },
+		{ TALIH_BANK_VENDOR, "载体非空: 标准 vendor", "Not empty: standard vendor", "bank-vendor" },
+		{ TALIH_BANK_FOREIGN, "载体非空: 未知内容", "Not empty: unknown data", "bank-foreign" },
+		{ TALIH_BANK_INVALID, "Boot Bank 损坏", "Damaged Boot Bank", "bank-damaged" }
+	};
+	unsigned lp = scans, banks = bank_scans;
+	rotation = 90;
+	mock_xyz[0] = mock_xyz[1] = 0;
+	mock_xyz[2] = 256;
+	mock_bank = (struct talih_bank_page){
+		.state = TALIH_BANK_VALID,
+		.entries = { TALIH_ENTRY_READY, TALIH_ENTRY_MISSING, TALIH_ENTRY_INVALID, TALIH_ENTRY_UNAVAILABLE },
+		.labels = { "Talih_2027.01-r1", "", "Test-3", "Test-4" }
+	};
+	enter_advanced();
+	enter_sources();
+	assert(!strcmp(caption(focused()), "Boot Bank B"));
+	screen_preview(prefix, "sources");
+	key(KEY_POWER);
+	key(KEY_POWER | KEY_UP);
+	key(0);
+	assert(page == PAGE_SOURCES && !bank_scans && scans == lp);
+	tap(KEY_POWER);
+	banks++;
+	assert(page == PAGE_BANK_B && scanned_side == 'b' && current_page()->count == 5);
+	assert(focused() == FB_UI_BANK_1 && !strcmp(caption(focused()), "B1"));
+	assert(!entry_disabled(focused()) && entry_disabled(FB_UI_ENTRY_1));
+	assert(!strcmp(bank_status(0), "就绪") && !strcmp(bank_status(1), "空白"));
+	assert(!strcmp(bank_status(2), "无效") && !strcmp(bank_status(3), "不可用"));
+	check_bank_label(mock_bank.labels[0]);
+	screen_preview(prefix, "bank-b");
+	pose(0, 256, 0, 4);
+	assert(rotation == 0 && focused() == FB_UI_BANK_1);
+	check_bank_label(mock_bank.labels[0]);
+	screen_preview(prefix, "bank-b");
+	key(KEY_POWER);
+	assert(sample(KEY_POWER, CONFIRM_MS - 1) == FB_UI_NONE && holding && !confirming);
+	key(0);
+	assert(!holding && !confirming);
+	key(KEY_POWER);
+	assert(sample(KEY_POWER, CONFIRM_MS) == FB_UI_NONE && confirming);
+	screen_preview(prefix, "bank-release");
+	key(KEY_POWER | KEY_DOWN);
+	key(0);
+	assert(!holding && !confirming && focused() == FB_UI_BANK_1);
+	for (unsigned i = 1; i < TALIH_ENTRY_COUNT; i++) {
+		tap(KEY_DOWN);
+		check_disabled(i);
+	}
+	tap(KEY_DOWN);
+	assert(focused() == FB_UI_BACK);
+	tap(KEY_POWER);
+	assert(page == PAGE_SOURCES && focused() == FB_UI_SOURCE_B && entry_disabled(FB_UI_BANK_1));
+	assert(bank_scans == banks && scans == lp);
+
+	/* Neither a failed A scan nor a non-bank carrier may reuse B's READY entry. */
+	tap(KEY_DOWN);
+	assert(!strcmp(caption(focused()), "Boot Bank A"));
+	pose(-256, 0, 0, 4);
+	for (unsigned i = 0; i < sizeof(blocked) / sizeof(blocked[0]); i++) {
+		mock_bank.state = blocked[i].state;
+		mock_bank_error = mock_bank.state == TALIH_BANK_UNAVAILABLE;
+		tap(KEY_POWER);
+		banks++;
+		assert(page == PAGE_BANK_A && scanned_side == 'a' && bank_scans == banks && scans == lp);
+		assert(!strcmp(caption(focused()), "A1") && !strcmp(bank_status(0), blocked[i].zh));
+		if (mock_bank_error)
+			assert(!bank_page.labels[0][0]);
+		check_disabled(0);
+		screen_preview(prefix, blocked[i].preview);
+		chinese = 0;
+		assert(!strcmp(bank_status(0), blocked[i].en));
+		chinese = 1;
+		tap(KEY_UP);
+		tap(KEY_POWER);
+		assert(page == PAGE_SOURCES && focused() == FB_UI_SOURCE_A);
+	}
+	tap(KEY_DOWN);
+	tap(KEY_POWER);
+	lp++;
+	assert(page == PAGE_ENTRIES && scans == lp && bank_scans == banks);
+	assert(!entry_disabled(FB_UI_ENTRY_1) && entry_disabled(FB_UI_BANK_1));
+	fb_ui_shutdown();
+
+	/* Same four actions on both sides, never an LP action. */
+	chinese = 0;
+	mock_bank.state = TALIH_BANK_VALID;
+	for (unsigned side = 0; side < 2; side++) {
+		for (unsigned i = 0; i < TALIH_ENTRY_COUNT; i++) {
+			char id[] = { side ? 'A' : 'B', '1' + i, 0 };
+			mock_bank.entries[i] = TALIH_ENTRY_READY;
+			enter_advanced();
+			enter_sources();
+			if (side)
+				tap(KEY_DOWN);
+			tap(KEY_POWER);
+			banks++;
+			assert(page == (side ? PAGE_BANK_A : PAGE_BANK_B));
+			assert(scanned_side == (side ? 'a' : 'b') && bank_scans == banks && scans == lp);
+			for (unsigned j = 0; j < i; j++)
+				tap(KEY_DOWN);
+			assert(!strcmp(caption(focused()), id) && entry_disabled(FB_UI_ENTRY_1 + i));
+			if (side && !i) {
+				pose(0, -256, 0, 4);
+				assert(rotation == 180);
+				check_bank_label(mock_bank.labels[i]);
+				screen_preview(prefix, "bank-a-en");
+			}
+			check_launch(FB_UI_BANK_1 + i);
+			fb_ui_shutdown();
+		}
+	}
+	fb_ui_init();
+	navigate(FB_UI_ENTRIES);
+	navigate(FB_UI_SOURCE_B);
+	navigate(FB_UI_SOURCE_A);
+	navigate(FB_UI_SOURCE_LP);
+	assert(page == PAGE_USB && entry_disabled(FB_UI_BANK_4) && entry_disabled(FB_UI_ENTRY_4));
+	assert(scans == lp && bank_scans == banks);
+	fb_ui_shutdown();
+	chinese = 1;
+	puts("PASS: lazy Boot Bank B/A and LP, carrier states, 16-cell labels, cancellation and USB isolation");
 }
 
 static void begin_range(const char *name, uint64_t total, uint64_t off, uint64_t size)
@@ -573,6 +775,7 @@ int main(int argc, char **argv)
 	frame[0] = frame[sizeof(frame) / sizeof(*frame) - 1] = guard;
 	pixels = frame + 1;
 	fb_ui_init();
+	assert(mock_ui && !strcmp(mock_ui, "M9"));
 	assert(!armed && !shown_usb);
 	assert(rotation == 90 && mock_ctrl == 0x40);
 	assert(pixels[(2 * 64) * STRIDE + STRIDE - 1 - 2 * 49] == BLUE);
@@ -660,6 +863,7 @@ int main(int argc, char **argv)
 	}
 	test_manager(argc > 5 ? argv[5] : NULL);
 	test_entries(entry_prefix);
+	test_banks(entry_prefix);
 	test_fetch(fetch_prefix);
 	assert(frame[0] == guard && frame[sizeof(frame) / sizeof(*frame) - 1] == guard);
 	puts("PASS: boot menu, USB navigation, Chinese, rotation, bounds, progress, debounce and hold/release");

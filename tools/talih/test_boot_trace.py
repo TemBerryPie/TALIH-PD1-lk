@@ -126,6 +126,15 @@ class BootTraceTest(unittest.TestCase):
         self.assertNotIn("USB", json.dumps(first))
         self.assertEqual(names(second)[-2:], ["ram_load", "ram_prepare_failed"])
 
+    def test_physical_bank_is_not_android_slot(self):
+        data = (PL + b"[32] [ENTRY] loading bank_b3 on _a\n"
+                b"[57] [RAMBOOT] preloaded partition=boot_a bytes=33554432\n"
+                b"[99] [ENTRY] prepared bank_b3, one boot only\n"
+                b"[103] [ENTRY] loading bank_a8 on _a\n")
+        record, = trace.parse_trace(data)
+        self.assertEqual(names(record)[-3:], ["entry_load", "ram_preloaded", "entry_prepared"])
+        self.assertEqual(record["events"][-1]["source"], "bank_b3")
+
     def test_oversize_input(self):
         with patch.object(Path, "is_file", return_value=True), patch.object(Path, "open") as op:
             op.return_value.__enter__.return_value = io.BytesIO(bytes((20 << 20) + 1))

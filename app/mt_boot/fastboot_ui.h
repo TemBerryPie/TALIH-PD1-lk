@@ -25,6 +25,14 @@ enum fb_ui_action {
 	FB_UI_ENTRY_2,
 	FB_UI_ENTRY_3,
 	FB_UI_ENTRY_4,
+	FB_UI_SOURCE_B,
+	FB_UI_SOURCE_A,
+	FB_UI_SOURCE_LP,
+	/* Both banks use the same contiguous indices; the menu scan binds the side. */
+	FB_UI_BANK_1,
+	FB_UI_BANK_2,
+	FB_UI_BANK_3,
+	FB_UI_BANK_4,
 };
 
 #ifdef TALIH_FASTBOOT_UI
