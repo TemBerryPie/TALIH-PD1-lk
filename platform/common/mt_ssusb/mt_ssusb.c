@@ -2872,7 +2872,15 @@ int udc_request_cancel(struct udc_endpoint *ept, struct udc_request *req)
 	if (cancelled && usb_online) {
 		if (ept->in) {
 			writel(QMU_Q_STOP, U3D_TXQCSR(ept->num));
-			mu3d_hal_reset_qmu_ep(ept->num, USB_DIR_IN);
+#ifdef TALIH_PD1
+			/* 新 OUT 后主机可能立即读 IN。先完成 FIFO 复位脉冲，
+			 * 不让旧数据在 1 ms 的复位等待期间仍占用发送端点。 */
+			if (s_fwatch_active) {
+				mt_udc_flush_fifo(ept->num, USB_DIR_IN);
+				readl(U3D_EP_RST);
+			} else
+#endif
+				mu3d_hal_reset_qmu_ep(ept->num, USB_DIR_IN);
 			g_mt_tx_kick_pending = 1;
 		}
 		if (mu3d_hal_reset_qmu_queue(ept->num, ept->in ? USB_DIR_IN : USB_DIR_OUT))
