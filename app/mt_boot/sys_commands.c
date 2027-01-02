@@ -349,6 +349,7 @@ void cmd_continue(const char *arg, void *data, unsigned sz)
 		mdelay(5000);
 	} else
 		fastboot_okay("");
+	fb_ui_shutdown();
 	udc_stop();
 	//mtk_wdt_init(); //re-open wdt
 	timer_cancel(&wdt_timer);
@@ -425,6 +426,7 @@ void cmd_oem_p2u(const char *arg, void *data, unsigned sz)
 /* The host already received OKAY. Local actions do their own countdown. */
 static void reboot_delay(enum fb_ui_action action)
 {
+	fb_ui_shutdown();
 	udc_stop();
 #ifdef TALIH_FASTBOOT_UI
 	fb_ui_usb(0);
@@ -632,6 +634,7 @@ void fb_ui_execute(enum fb_ui_action action)
 	if (action < FB_UI_START || action > FB_UI_POWER_OFF)
 		return;
 	fastboot_state = STATE_OFFLINE;
+	fb_ui_shutdown();
 	udc_stop();
 	msleep(200);
 	talih_clear_boot_flags(action == FB_UI_RESTART);
@@ -827,6 +830,7 @@ void cmd_boot(const char *arg, void *data, unsigned sz)
 #endif
 
 	fastboot_okay("");
+	fb_ui_shutdown();
 	udc_stop();
 	//mtk_wdt_init(); //re-open wdt
 	timer_cancel(&wdt_timer);

@@ -16,6 +16,33 @@ static const char *fastboot_get_var(const char *name)
 	assert(!strcmp(name, "current-slot"));
 	return mock_slot;
 }
+static unsigned char mock_id = 2, mock_ctrl = 1;
+static int mock_read_error, writes, mock_xyz[3] = { 0, 0, 256 };
+static int mxc_read(uint8_t reg, uint8_t *data, unsigned len)
+{
+	if (mock_read_error)
+		return -1;
+	if (reg == 0x0e && len == 1)
+		*data = mock_id;
+	else if (reg == 0x0d && len == 1)
+		*data = mock_ctrl;
+	else {
+		assert(reg == 3 && len == 6);
+		for (int i = 0; i < 3; i++) {
+			uint16_t value = (uint16_t)(mock_xyz[i] * 16);
+			data[i * 2] = value >> 8;
+			data[i * 2 + 1] = value & 255;
+		}
+	}
+	return 0;
+}
+static int mxc_ctrl(uint8_t value)
+{
+	writes++;
+	mock_ctrl = value;
+	return 0;
+}
+#include "../fastboot_rotation.c"
 #include "../fastboot_ui.c"
 
 static uint32_t frame[WIDTH * HEIGHT * 4 + 2];
@@ -40,6 +67,66 @@ static void preview(const char *path)
 	fclose(fp);
 }
 
+static void pose(int x, int y, int z, unsigned count)
+{
+	mock_xyz[0] = x;
+	mock_xyz[1] = y;
+	mock_xyz[2] = z;
+	while (count--)
+		assert(sample(0, 150) == FB_UI_NONE);
+}
+
+static void test_rotation(const char *prefix)
+{
+	static const int poses[][3] = {
+		{ 0, 256, 0 }, { -256, 0, 270 }, { 0, -256, 180 }, { 256, 0, 90 }
+	};
+	char path[256];
+
+	/* 34 and 36 degrees from flat, then the diagonal dead band. */
+	assert(orientation(0, 143, 212) == -1);
+	assert(orientation(0, 150, 207) == 0);
+	assert(orientation(-150, 0, -207) == 270);
+	assert(orientation(166, 195, 0) == 0);
+	assert(orientation(175, 187, 0) == -1);
+	assert(orientation(130, -34, -13) == 90);
+	assert(orientation(33, -13, 45) == -1);
+	pose(0, 0, 256, 5);
+	pose(-176, 181, 0, 5);
+	pose(0, -50, 0, 5);
+	pose(0, -512, 0, 5);
+	assert(rotation == 90);
+	for (unsigned i = 0; i < sizeof(poses)/sizeof(poses[0]); i++) {
+		int old = rotation;
+		pose(poses[i][0], poses[i][1], 0, 3);
+		assert(rotation == old);
+		pose(poses[i][0], poses[i][1], 0, 1);
+		assert(rotation == poses[i][2]);
+		if (prefix) {
+			snprintf(path, sizeof(path), "%s%d.raw", prefix, rotation);
+			preview(path);
+		}
+		pose(0, 0, 256, 5);
+		assert(rotation == poses[i][2]);
+	}
+	pose(-256, 0, 0, 4);
+	assert(rotation == 270);
+	mock_read_error = 1;
+	pose(0, 0, 0, 2);
+	assert(rotation == 270);
+	pose(0, 0, 0, 1);
+	assert(rotation == 90 && !enabled && mock_ctrl == 1);
+	assert(!strcmp(fb_rotation_gravity(), "unavailable"));
+	mock_read_error = 0;
+	mock_id = 0xff;
+	fb_rotation_init(now);
+	assert(!enabled && writes == 2);
+	mock_id = 2;
+	fb_rotation_init(now);
+	pose(0, 0, 256, 5);
+	assert(!strcmp(fb_rotation_gravity(), "0,0,256"));
+}
+
 int main(int argc, char **argv)
 {
 	static const uint32_t guard = 0xabba1234;
@@ -48,7 +135,8 @@ int main(int argc, char **argv)
 	pixels = frame + 1;
 	fb_ui_init();
 	assert(!armed && !shown_usb);
-	assert(pixels[(2175 - 2 * 64) * STRIDE + 2 * 49] == BLUE);
+	assert(rotation == 90 && mock_ctrl == 0x40);
+	assert(pixels[(2 * 64) * STRIDE + STRIDE - 1 - 2 * 49] == BLUE);
 	assert(pixels[0] == BG && pixels[PAGE_BYTES / 4 - 1] == BG);
 	assert(sample(KEY_DOWN, 2100) == FB_UI_NONE);
 	key(KEY_DOWN);
@@ -58,6 +146,7 @@ int main(int argc, char **argv)
 	fb_ui_usb(1);
 	key(0);
 	assert(shown_usb);
+	test_rotation(argc > 4 ? argv[4] : NULL);
 	if (argc > 1)
 		preview(argv[1]);
 	assert(sample(KEY_DOWN, 50) == FB_UI_NONE);

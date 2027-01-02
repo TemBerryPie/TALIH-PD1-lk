@@ -22,7 +22,7 @@ extern unsigned int DISP_GetScreenHeight(void);
 extern unsigned int DISP_GetFBRamSize(void);
 #endif
 
-/* 1088 x 800 logical pixels, scaled 2x and rotated like the 270 degree logo. */
+/* The native 1600 x 2176 panel uses two physical pixels per logical axis. */
 #define WIDTH 1088
 #define HEIGHT 800
 #define STRIDE (HEIGHT * 2)
@@ -55,15 +55,42 @@ static unsigned last_step;
 static char operation[31];
 static const char *const actions[] = { "Start Android", "Recovery", "Restart LK", "Power off" };
 
+/* Camera up is 90 degrees, independent of the boot logo. */
+static int rotation = 90;
+static char rotation_value[4] = "90";
+static int portrait(void) { return rotation == 0 || rotation == 180; }
+static int screen_width(void) { return portrait() ? HEIGHT : WIDTH; }
+static int screen_height(void) { return portrait() ? WIDTH : HEIGHT; }
+static int content_width(void) { return screen_width() - 128; }
+static int panel_x(void) { return portrait() ? 64 : 508; }
+static int panel_y(void) { return portrait() ? 696 : 334; }
+static int panel_width(void) { return portrait() ? 672 : 516; }
+static int panel_height(void) { return portrait() ? 252 : 297; }
+static int bar_y(void) { return panel_y() + panel_height() - 58; }
+
+struct rectangle { int x, y, w, h; };
+
+/* Both drawing and cache maintenance must use the same physical rectangle. */
+static struct rectangle transform(int x, int y, int w, int h)
+{
+	if (x < 0 || y < 0 || w <= 0 || h <= 0 ||
+	    x > screen_width() - w || y > screen_height() - h)
+		return (struct rectangle){ 0, 0, 0, 0 };
+	switch (rotation) {
+	case 0:   return (struct rectangle){ 2*x, 2*y, 2*w, 2*h };
+	case 180: return (struct rectangle){ 2*(HEIGHT-x-w), 2*(WIDTH-y-h), 2*w, 2*h };
+	case 270: return (struct rectangle){ 2*y, 2*(WIDTH-x-w), 2*h, 2*w };
+	default:  return (struct rectangle){ 2*(HEIGHT-y-h), 2*x, 2*h, 2*w };
+	}
+}
+
 static void box(int x, int y, int w, int h, uint32_t color)
 {
+	struct rectangle r = transform(x, y, w, h);
 	int i, j;
-
-	if (x < 0 || y < 0 || w <= 0 || h <= 0 || x > WIDTH - w || y > HEIGHT - h)
-		return;
-	for (i = 0; i < 2 * w; ++i) {
-		uint32_t *row = pixels + (2 * (WIDTH - x) - 1 - i) * STRIDE + 2 * y;
-		for (j = 0; j < 2 * h; ++j)
+	for (i = 0; i < r.h; ++i) {
+		uint32_t *row = pixels + (r.y + i) * STRIDE + r.x;
+		for (j = 0; j < r.w; ++j)
 			row[j] = color;
 	}
 }
@@ -91,10 +118,11 @@ static void text(int x, int y, int scale, uint32_t color, const char *s, int max
 static void present(int x, int y, int w, int h)
 {
 #ifndef FB_UI_HOST
+	struct rectangle r = transform(x, y, w, h);
 	int i;
-	for (i = 0; i < 2 * w; i++) {
-		uint32_t *p = pixels + (2 * (WIDTH - x) - 1 - i) * STRIDE + 2 * y;
-		arch_clean_cache_range((addr_t)p, 2 * h * sizeof(*p));
+	for (i = 0; i < r.h; i++) {
+		uint32_t *p = pixels + (r.y + i) * STRIDE + r.x;
+		arch_clean_cache_range((addr_t)p, r.w * sizeof(*p));
 	}
 #else
 	(void)x; (void)y; (void)w; (void)h;
@@ -105,11 +133,11 @@ static void connection(void)
 {
 	int x;
 	shown_usb = usb_configured;
-	x = shown_usb ? 816 : 784;
-	box(744, 42, 280, 50, BG);
+	x = screen_width() - (shown_usb ? 272 : 304);
+	box(screen_width() - 344, 42, 280, 50, BG);
 	box(x - 28, 59, 12, 12, shown_usb ? GREEN : AMBER);
 	text(x, 49, 2, WHITE, shown_usb ? "USB connected" : "Waiting for USB", 15);
-	present(744, 42, 280, 50);
+	present(screen_width() - 344, 42, 280, 50);
 }
 
 static void slot(void)
@@ -127,45 +155,56 @@ static void menu(void)
 	for (i = 0; i < 4; i++) {
 		int y = 334 + 77 * i;
 		int focus = selected == i;
-		box(64, y, 400, 66, focus ? (confirming ? AMBER : BLUE) : PANEL);
+		box(64, y, portrait() ? 672 : 400, 66, focus ? (confirming ? AMBER : BLUE) : PANEL);
 		text(88, y + 10, 3, focus ? BG : WHITE, actions[i], 14);
 		if (focus)
-			text(416, y + 10, 3, BG, ">", 1);
+			text(portrait() ? 688 : 416, y + 10, 3, BG, ">", 1);
 	}
-	present(64, 334, 400, 297);
+	present(64, 334, portrait() ? 672 : 400, 297);
 }
 
 static void footer(const char *hint, uint32_t color)
 {
-	box(64, 684, 960, 68, BG);
-	text(64, 706, 2, color, hint, 60);
-	present(64, 684, 960, 68);
+	int y = portrait() ? 985 : 684;
+	box(64, y, content_width(), 68, BG);
+	text(64, y + 22, 2, color, hint, content_width() / 16);
+	present(64, y, content_width(), 68);
 }
 
 static void keys_hint(void)
 {
-	footer("VOL +/-  Move       Hold POWER for 3s, release to select", MUTED);
+	footer(portrait() ? "VOL +/-  Move    POWER  Hold 3s, release" :
+	       "VOL +/-  Move       Hold POWER for 3s, release to select", MUTED);
+}
+
+static void progress_bar(unsigned value, uint32_t color)
+{
+	int x = panel_x() + 30, y = bar_y(), w = panel_width() - 62;
+	box(x, y, w, 10, LINE);
+	box(x, y, w * value / 100, 10, color);
+	present(x, y, w, 10);
 }
 
 static void status(const char *label, uint32_t color, const char *detail)
 {
-	box(508, 334, 516, 297, PANEL);
-	box(508, 334, 6, 297, color);
-	text(538, 358, 3, color, label, 19);
-	text(538, 426, 2, WHITE, operation, 29);
-	text(538, 476, 2, MUTED, detail, 29);
-	box(538, 573, 454, 10, LINE);
-	present(508, 334, 516, 297);
+	int x = panel_x(), y = panel_y();
+	box(x, y, panel_width(), panel_height(), PANEL);
+	box(x, y, 6, panel_height(), color);
+	text(x + 30, y + 24, 3, color, label, 19);
+	text(x + 30, y + 92, 2, WHITE, operation, 29);
+	text(x + 30, y + 142, 2, MUTED, detail, 29);
+	box(x + 30, bar_y(), panel_width() - 62, 10, LINE);
+	present(x, y, panel_width(), panel_height());
 }
 
 static void header(void)
 {
-	box(64, 126, 960, 154, BG);
-	text(64, 136, 6, WHITE, "FASTBOOT", 8);
-	text(538, 164, 2, BLUE, "LITTLE KERNEL   /   M4", 29);
-	text(538, 206, 2, MUTED, "MT8788  /  UFS  /  VAB", 29);
+	box(64, 126, content_width(), 154, BG);
+	text(64, 136, portrait() ? 4 : 6, WHITE, "FASTBOOT", 8);
+	text(portrait() ? 372 : 538, 164, 2, BLUE, "LITTLE KERNEL   /   M4", 29);
+	text(portrait() ? 372 : 538, 206, 2, MUTED, "MT8788  /  UFS  /  VAB", 29);
 	slot();
-	present(64, 126, 960, 154);
+	present(64, 126, content_width(), 154);
 }
 
 /* Transient banner on the top layer. Only the numeral and the bar change
@@ -173,6 +212,7 @@ static void header(void)
 static void countdown(enum fb_ui_action action, unsigned elapsed, int local)
 {
 	unsigned step, seconds;
+	int width = content_width() - 188;
 	char digit[2];
 
 	if (!pixels)
@@ -184,26 +224,28 @@ static void countdown(enum fb_ui_action action, unsigned elapsed, int local)
 		return;
 	last_step = step;
 	if (!elapsed) {
-		box(64, 126, 960, 154, PANEL);
+		box(64, 126, content_width(), 154, PANEL);
 		box(64, 126, 8, 154, AMBER);
 		text(218, 145, 3, WHITE, actions[action - FB_UI_START], 18);
-		text(218, 201, 2, MUTED, local ? "Keep holding POWER   /   Release to cancel" :
+		text(218, 201, 2, MUTED, local ?
+		     (portrait() ? "Hold POWER / Release to cancel" : "Keep holding POWER   /   Release to cancel") :
 		     "Reboot requested by USB", 47);
-		present(64, 126, 960, 154);
+		present(64, 126, content_width(), 154);
 	}
 	seconds = (CONFIRM_MS - elapsed + 999) / 1000;
 	digit[0] = '0' + seconds;
 	digit[1] = 0;
 	box(100, 134, 96, 128, PANEL);
 	text(116, 134, 8, seconds ? AMBER : GREEN, digit, 1);
-	box(218, 248, 772, 10, LINE);
-	box(218, 248, 772 * elapsed / CONFIRM_MS, 10, seconds ? AMBER : GREEN);
+	box(218, 248, width, 10, LINE);
+	box(218, 248, width * elapsed / CONFIRM_MS, 10, seconds ? AMBER : GREEN);
 	present(100, 134, 96, 128);
-	present(218, 248, 772, 10);
+	present(218, 248, width, 10);
 	if (!seconds && local) {
-		box(218, 201, 790, 34, PANEL);
-		text(218, 201, 2, GREEN, "Release POWER to confirm   /   VOL to cancel", 47);
-		present(218, 201, 790, 34);
+		box(218, 201, width, 34, PANEL);
+		text(218, 201, 2, GREEN, portrait() ? "Release POWER / VOL to cancel" :
+		     "Release POWER to confirm   /   VOL to cancel", 47);
+		present(218, 201, width, 34);
 	}
 }
 
@@ -240,18 +282,18 @@ static void cancel_hold(void)
 static void draw_screen(void)
 {
 	int i;
-	box(0, 0, WIDTH, HEIGHT, BG);
+	box(0, 0, screen_width(), screen_height(), BG);
 	for (i = 0; i < 34; ++i) {
 		int dx = i < 17 ? i : 33 - i;
 		box(64 + dx, 49 + i, 10, 1, BLUE);
 		box(84 + dx, 49 + i, 10, 1, GREEN);
 	}
-	text(132, 49, 2, WHITE, "TALIH-PD1   /   XPAD 2023", 28);
-	box(64, 111, 960, 2, LINE);
+	text(132, 49, 2, WHITE, portrait() ? "TALIH-PD1" : "TALIH-PD1   /   XPAD 2023", 28);
+	box(64, 111, content_width(), 2, LINE);
 	header();
 	text(64, 290, 2, MUTED, "BOOT OPTIONS", 18);
-	text(508, 290, 2, MUTED, "ACTIVITY", 20);
-	box(64, 674, 960, 2, LINE);
+	text(panel_x(), panel_y() - 44, 2, MUTED, "ACTIVITY", 20);
+	box(64, portrait() ? 975 : 674, content_width(), 2, LINE);
 	connection();
 	menu();
 	status("Ready", GREEN, "Waiting for a command");
@@ -273,10 +315,13 @@ void fb_ui_init(void)
 #endif
 	last_command = current_time();
 	draw_screen();
+	fb_rotation_init(last_command);
 #ifndef FB_UI_HOST
 	mt_disp_update(0, 0, STRIDE, WIDTH * 2);
 	fastboot_publish("talih-ui", "M4");
-	dprintf(ALWAYS, "[FBUI] M4 ready: overlay=%p 1600x2176 rot=270\n", pixels);
+	fastboot_publish("talih-rotation", rotation_value);
+	fastboot_publish("talih-gravity", fb_rotation_gravity());
+	dprintf(ALWAYS, "[FBUI] M4 ready: overlay=%p 1600x2176 rot=90\n", pixels);
 #endif
 }
 
@@ -313,6 +358,15 @@ enum fb_ui_action fb_ui_poll(void)
 	if (now - last_command < 1500)
 		return FB_UI_NONE;
 	key = keys();
+	if (!key && !previous_key && !holding) {
+		int next = fb_rotation_poll(now, rotation);
+		if (rotation != next) {
+			rotation = next;
+			snprintf(rotation_value, sizeof(rotation_value), "%d", rotation);
+			draw_screen();
+			present(0, 0, screen_width(), screen_height());
+		}
+	}
 	if (key != previous_key) {
 		previous_key = key;
 		return FB_UI_NONE;
@@ -371,7 +425,8 @@ void fb_ui_begin(const char *command)
 	percent = -1;
 	last_frame = now;
 	status("Working", BLUE, "");
-	footer("USB operation in progress   /   Keep cable connected", AMBER);
+	footer(portrait() ? "USB busy   /   Keep cable connected" :
+	       "USB operation in progress   /   Keep cable connected", AMBER);
 }
 
 void fb_ui_progress(uint64_t done, uint64_t total)
@@ -395,12 +450,10 @@ void fb_ui_progress(uint64_t done, uint64_t total)
 	percent = value;
 	snprintf(line, sizeof(line), "%u%%   %u / %u MiB", (unsigned)value,
 		 (unsigned)(done >> 20), (unsigned)(total >> 20));
-	box(538, 476, 454, 40, PANEL);
-	text(538, 476, 2, WHITE, line, 28);
-	box(538, 573, 454, 10, LINE);
-	box(538, 573, 454 * value / 100, 10, BLUE);
-	present(538, 476, 454, 40);
-	present(538, 573, 454, 10);
+	box(panel_x() + 30, panel_y() + 142, 454, 40, PANEL);
+	text(panel_x() + 30, panel_y() + 142, 2, WHITE, line, 28);
+	present(panel_x() + 30, panel_y() + 142, 454, 40);
+	progress_bar(value, BLUE);
 }
 
 void fb_ui_end(int success, const char *message)
@@ -413,10 +466,8 @@ void fb_ui_end(int success, const char *message)
 		return;
 	status(success ? "Complete" : "Failed", success ? GREEN : RED,
 	       success ? "Ready for next command" : message ? message : "Transfer stopped");
-	if (success) {
-		box(538, 573, 454, 10, GREEN);
-		present(538, 573, 454, 10);
-	}
+	if (success)
+		progress_bar(100, GREEN);
 	if (!strncmp(operation, "set_active", 10))
 		slot();
 	keys_hint();
