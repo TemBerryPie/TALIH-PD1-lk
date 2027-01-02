@@ -4,6 +4,7 @@
 #include "talih_entries.h"
 #include "talih_bank.h"
 
+void talih_menu_cancel(void);
 void talih_bank_menu(char side, struct talih_bank_page *out);
 int talih_select_bank(unsigned index);
 void talih_bank_summary(char *out, unsigned size);

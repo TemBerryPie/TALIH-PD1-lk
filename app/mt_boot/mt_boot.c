@@ -2382,6 +2382,22 @@ void boot_trace_rescue_fastboot(void)
 }
 #endif
 
+/* fastboot 入口在下方的检查之前分流；从其本地菜单启动也要走相同检查。 */
+void boot_check_before_load(void)
+{
+#ifdef MTK_SECURITY_SW_SUPPORT
+#if MTK_FORCE_VERIFIED_BOOT_SIG_VFY
+	/* verify oem image with android verified boot signature instead of mediatek proprietary signature */
+	/* verification is postponed to boot image loading stage */
+	/* note in this case, boot/recovery image will be verified even when secure boot is disabled */
+	g_boot_state = BOOT_STATE_RED;
+#else
+	if (0 != sec_boot_check(0))
+		g_boot_state = BOOT_STATE_RED;
+#endif
+#endif
+}
+
 void mt_boot_init(const struct app_descriptor *app)
 {
 	unsigned usb_init = 0;
@@ -2417,17 +2433,7 @@ void mt_boot_init(const struct app_descriptor *app)
 	if (g_boot_mode == FASTBOOT)
 		goto fastboot;
 
-#ifdef MTK_SECURITY_SW_SUPPORT
-#if MTK_FORCE_VERIFIED_BOOT_SIG_VFY
-	/* verify oem image with android verified boot signature instead of mediatek proprietary signature */
-	/* verification is postponed to boot image loading stage */
-	/* note in this case, boot/recovery image will be verified even when secure boot is disabled */
-	g_boot_state = BOOT_STATE_RED;
-#else
-	if (0 != sec_boot_check(0))
-		g_boot_state = BOOT_STATE_RED;
-#endif
-#endif
+	boot_check_before_load();
 
 #ifdef BOOT_TRACE
 	{

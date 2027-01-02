@@ -36,32 +36,23 @@ void boot_mode_menu_select()
 	g_boot_menu = true;
 	dprintf(ALWAYS, "[BOOT_MENU] action=%d\n", action);
 	switch (action) {
+	case FB_UI_FTRACE:
+	case FB_UI_KMEMLEAK:
 	case FB_UI_BANK_1:
 	case FB_UI_BANK_2:
 	case FB_UI_BANK_3:
 	case FB_UI_BANK_4:
-		g_boot_mode = talih_select_bank(action - FB_UI_BANK_1) ? FASTBOOT : NORMAL_BOOT;
-		break;
 	case FB_UI_ENTRY_1:
 	case FB_UI_ENTRY_2:
 	case FB_UI_ENTRY_3:
 	case FB_UI_ENTRY_4:
-		g_boot_mode = talih_select_entry(action - FB_UI_ENTRY_1) ? FASTBOOT : NORMAL_BOOT;
+		g_boot_mode = talih_menu_choose(action) == TALIH_MENU_REJECT ? FASTBOOT : NORMAL_BOOT;
 		break;
 	case FB_UI_START:
 		g_boot_mode = NORMAL_BOOT;
 		break;
 	case FB_UI_RECOVERY:
 		g_boot_mode = RECOVERY_BOOT;
-		break;
-	case FB_UI_FTRACE:
-		boot_ftrace = true;
-		cmdline_append("androidboot.boot_trace=1");
-		g_boot_mode = NORMAL_BOOT;
-		break;
-	case FB_UI_KMEMLEAK:
-		cmdline_append("kmemleak=on");
-		g_boot_mode = NORMAL_BOOT;
 		break;
 	case FB_UI_POWER_OFF:
 		mt_power_off();

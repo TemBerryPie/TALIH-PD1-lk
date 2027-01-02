@@ -222,7 +222,11 @@ static status_t wait_for_command(struct udc_request *ur)
 		if (action != FB_UI_NONE) {
 			if (event_wait_timeout(&txn_done, 0) == NO_ERROR)
 				return NO_ERROR;
-			udc_request_cancel(out, ur);
+			if (udc_request_cancel(out, ur) < 0)
+				return ERR_TIMED_OUT;
+			/* RX 可能恰在上一轮检查与取消之间完成，仍然让主机先处理。 */
+			if (event_wait_timeout(&txn_done, 0) == NO_ERROR)
+				return NO_ERROR;
 			fb_ui_execute(action);
 			return ERR_TIMED_OUT;
 		}

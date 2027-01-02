@@ -211,8 +211,13 @@ static void test_failures(void)
 	assert(talih_prepare_selected() == TALIH_TRIAL_NONE);
 	medium[INDEX + 4096] ^= 1;
 	assert(!scans);
+	talih_bank_menu('b', &page);
+	talih_menu_cancel();
+	assert(talih_select_bank(0) && talih_prepare_selected() == TALIH_TRIAL_NONE);
 	talih_menu_scan(lp);
 	assert(scans == 1 && talih_select_bank(0));
+	talih_menu_cancel();
+	assert(talih_select_entry(0) && talih_prepare_selected() == TALIH_TRIAL_NONE);
 }
 
 int main(int argc, char **argv)

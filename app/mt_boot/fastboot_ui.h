@@ -20,7 +20,7 @@ enum fb_ui_action {
 	FB_UI_LANGUAGE,
 	FB_UI_BACK,
 	FB_UI_ENTRIES,
-	/* Contiguous early-boot actions, indexed like talih_entry_name(). */
+	/* 连续的逻辑分区动作，索引对应 talih_entry_name()。 */
 	FB_UI_ENTRY_1,
 	FB_UI_ENTRY_2,
 	FB_UI_ENTRY_3,
@@ -38,6 +38,14 @@ enum fb_ui_action {
 #ifdef TALIH_FASTBOOT_UI
 #include "talih_trial.h"
 
+enum talih_menu_target {
+	TALIH_MENU_REJECT,
+	TALIH_MENU_STORAGE,
+	TALIH_MENU_TRIAL,
+};
+
+enum talih_menu_target talih_menu_choose(enum fb_ui_action action);
+void fb_ui_menu_error(const char *reason);
 enum fb_ui_action talih_boot_menu(void);
 void fb_ui_init(void);
 void fb_rotation_init(uint32_t now);

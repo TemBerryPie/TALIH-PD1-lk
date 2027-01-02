@@ -32,9 +32,6 @@ static const enum fb_ui_action bank_items[] = {
 static const enum fb_ui_action entry_items[] = {
 	FB_UI_ENTRY_1, FB_UI_ENTRY_2, FB_UI_ENTRY_3, FB_UI_ENTRY_4, FB_UI_BACK
 };
-static const enum fb_ui_action usb_advanced_items[] = {
-	FB_UI_DEVICE, FB_UI_PARTITIONS, FB_UI_LANGUAGE, FB_UI_BACK
-};
 static const enum fb_ui_action debug_items[] = { FB_UI_FTRACE, FB_UI_KMEMLEAK, FB_UI_BACK };
 static const enum fb_ui_action back_items[] = { FB_UI_BACK };
 
@@ -51,7 +48,6 @@ static const struct menu_page_data pages[] = {
 	[PAGE_DEVICE] = MENU_PAGE("DEVICE", "设备信息", back_items),
 	[PAGE_PARTS] = MENU_PAGE("PARTITIONS", "分区信息", back_items),
 };
-static const struct menu_page_data usb_advanced = MENU_PAGE("ADVANCED", "高级选项", usb_advanced_items);
 #undef MENU_PAGE
 
 static const struct { const char *en, *zh; } captions[] = {
@@ -82,7 +78,8 @@ static int early_menu, selected, chinese = 1;
 
 static const struct menu_page_data *current_page(void)
 {
-	return !early_menu && page == PAGE_ADVANCED ? &usb_advanced : &pages[page];
+	/* 两个入口共用页面；early_menu 仅区分 USB 生命周期和返回方式。 */
+	return &pages[page];
 }
 
 static enum fb_ui_action focused(void)
@@ -103,10 +100,10 @@ static int is_bank_entry(enum fb_ui_action action)
 static int entry_disabled(enum fb_ui_action action)
 {
 	if (is_bank_entry(action))
-		return !early_menu || (page != PAGE_BANK_B && page != PAGE_BANK_A) ||
+		return (page != PAGE_BANK_B && page != PAGE_BANK_A) ||
 		       bank_page.state != TALIH_BANK_VALID ||
 		       bank_page.entries[action - FB_UI_BANK_1] != TALIH_ENTRY_READY;
-	return is_entry(action) && (!early_menu || page != PAGE_ENTRIES ||
+	return is_entry(action) && (page != PAGE_ENTRIES ||
 		entry_states[action - FB_UI_ENTRY_1] != TALIH_ENTRY_READY);
 }
 
@@ -143,34 +140,33 @@ static void open_page(enum menu_page next, enum fb_ui_action focus)
 
 static void navigate(enum fb_ui_action action)
 {
+	/* 只接受当前页焦点上的操作。主机命令已经接管时不能重放旧的扫描请求。 */
+	if (action != focused())
+		return;
 	switch (action) {
 	case FB_UI_MANAGER: open_page(PAGE_BOOT, FB_UI_FASTBOOT); break;
 	case FB_UI_FASTBOOT: open_page(PAGE_USB, FB_UI_MANAGER); break;
-	case FB_UI_ADVANCED: open_page(PAGE_ADVANCED, early_menu ? FB_UI_ENTRIES : FB_UI_DEVICE); break;
+	case FB_UI_ADVANCED: open_page(PAGE_ADVANCED, FB_UI_ENTRIES); break;
 	case FB_UI_ENTRIES:
-		if (early_menu && page == PAGE_ADVANCED)
-			open_page(PAGE_SOURCES, FB_UI_SOURCE_B);
+		open_page(PAGE_SOURCES, FB_UI_SOURCE_B);
 		break;
 	case FB_UI_SOURCE_B:
-	case FB_UI_SOURCE_A:
-		if (early_menu && page == PAGE_SOURCES) {
-			int side_b = action == FB_UI_SOURCE_B;
-			/* 只在打开具体来源时扫描；两侧共用动作，不能沿用上一侧的结果。 */
-			bank_page = (struct talih_bank_page){ .state = TALIH_BANK_UNAVAILABLE };
-			talih_bank_menu(side_b ? 'b' : 'a', &bank_page);
-			open_page(side_b ? PAGE_BANK_B : PAGE_BANK_A, FB_UI_BANK_1);
-		}
+	case FB_UI_SOURCE_A: {
+		int side_b = action == FB_UI_SOURCE_B;
+		/* 只在打开具体来源时扫描；两侧共用动作，不能沿用上一侧的结果。 */
+		bank_page = (struct talih_bank_page){ .state = TALIH_BANK_UNAVAILABLE };
+		talih_bank_menu(side_b ? 'b' : 'a', &bank_page);
+		open_page(side_b ? PAGE_BANK_B : PAGE_BANK_A, FB_UI_BANK_1);
 		break;
-	case FB_UI_SOURCE_LP:
-		if (early_menu && page == PAGE_SOURCES) {
-			unsigned i;
-			/* 每次进入只扫描一次；失败时不能沿用上次就绪的状态。 */
-			for (i = 0; i < TALIH_ENTRY_COUNT; ++i)
-				entry_states[i] = TALIH_ENTRY_UNAVAILABLE;
-			talih_menu_scan(entry_states);
-			open_page(PAGE_ENTRIES, FB_UI_ENTRY_1);
-		}
+	}
+	case FB_UI_SOURCE_LP: {
+		unsigned i;
+		for (i = 0; i < TALIH_ENTRY_COUNT; ++i)
+			entry_states[i] = TALIH_ENTRY_UNAVAILABLE;
+		talih_menu_scan(entry_states);
+		open_page(PAGE_ENTRIES, FB_UI_ENTRY_1);
 		break;
+	}
 	case FB_UI_DEVICE: open_page(PAGE_DEVICE, FB_UI_BACK); break;
 	case FB_UI_PARTITIONS: open_page(PAGE_PARTS, FB_UI_BACK); break;
 	case FB_UI_DEBUG: open_page(PAGE_DEBUG, FB_UI_BACK); break;
@@ -180,10 +176,11 @@ static void navigate(enum fb_ui_action action)
 			open_page(PAGE_BOOT, FB_UI_ADVANCED);
 		else if (page == PAGE_SOURCES)
 			open_page(PAGE_ADVANCED, FB_UI_ENTRIES);
-		else if (page == PAGE_BANK_B || page == PAGE_BANK_A || page == PAGE_ENTRIES)
+		else if (page == PAGE_BANK_B || page == PAGE_BANK_A || page == PAGE_ENTRIES) {
+			talih_menu_cancel();
 			open_page(PAGE_SOURCES, page == PAGE_BANK_B ? FB_UI_SOURCE_B :
 				  page == PAGE_BANK_A ? FB_UI_SOURCE_A : FB_UI_SOURCE_LP);
-		else
+		} else
 			open_page(PAGE_ADVANCED, page == PAGE_DEVICE ? FB_UI_DEVICE :
 				  page == PAGE_PARTS ? FB_UI_PARTITIONS : FB_UI_DEBUG);
 		break;

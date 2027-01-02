@@ -253,7 +253,7 @@ static void keys_hint(void)
 		footer(TR("音量键选择", "VOL +/-  Move"), MUTED);
 	else if (is_navigation(focused()))
 		footer(TR("音量键选择    /    电源键确认", "VOL +/-  Move    POWER  Select"), MUTED);
-	else if (early_menu && chinese && portrait())
+	else if (chinese && portrait())
 		footer("音量键选择  /  长按电源键三秒后松开确认", MUTED);
 	else
 		footer(TR("音量键选择    /    长按电源键三秒后松开确认",
@@ -836,6 +836,19 @@ static void usb_busy(void)
 	       "USB operation in progress   /   Keep cable connected", AMBER);
 }
 
+void fb_ui_menu_error(const char *reason)
+{
+	talih_menu_cancel();
+	if (!pixels)
+		return;
+	armed = navigating = holding = confirming = 0;
+	memset(&fetch, 0, sizeof(fetch));
+	last_command = current_time();
+	open_page(PAGE_USB, FB_UI_MANAGER);
+	draw_screen();
+	status(TR("失败", "Failed"), RED, reason);
+}
+
 void fb_ui_begin(const char *command)
 {
 	uint32_t now = current_time();
@@ -845,6 +858,7 @@ void fb_ui_begin(const char *command)
 	armed = navigating = 0;
 	cancel_hold();
 	if (page != PAGE_USB) {
+		talih_menu_cancel();
 		open_page(PAGE_USB, FB_UI_START);
 		draw_screen();
 	}

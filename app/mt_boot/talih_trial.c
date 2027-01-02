@@ -30,6 +30,13 @@ static char scan(enum talih_entry_state states[TALIH_ENTRY_COUNT])
 	return slot;
 }
 
+void talih_menu_cancel(void)
+{
+	menu_slot = bank_side = 0;
+	ready_mask = 0;
+	selected_entry = TALIH_ENTRY_COUNT;
+}
+
 static void set_menu(char slot, char side, const enum talih_entry_state *states)
 {
 	unsigned i;

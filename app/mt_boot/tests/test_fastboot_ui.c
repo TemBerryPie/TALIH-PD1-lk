@@ -55,10 +55,16 @@ static int mock_scan_error, mock_bank_error;
 static enum talih_entry_state mock_entries[TALIH_ENTRY_COUNT];
 static struct talih_bank_page mock_bank;
 static char scanned_side;
+static unsigned menu_cancels;
+
+void talih_menu_cancel(void)
+{
+	menu_cancels++;
+}
 
 void talih_bank_menu(char side, struct talih_bank_page *out)
 {
-	assert(early_menu && page == PAGE_SOURCES && !mock_keys);
+	assert(page == PAGE_SOURCES && !active && !mock_keys);
 	assert((side == 'b' && focused() == FB_UI_SOURCE_B) ||
 	       (side == 'a' && focused() == FB_UI_SOURCE_A));
 	bank_scans++;
@@ -69,7 +75,7 @@ void talih_bank_menu(char side, struct talih_bank_page *out)
 
 void talih_menu_scan(enum talih_entry_state states[TALIH_ENTRY_COUNT])
 {
-	assert(early_menu && page == PAGE_SOURCES && focused() == FB_UI_SOURCE_LP && !mock_keys);
+	assert(page == PAGE_SOURCES && !active && focused() == FB_UI_SOURCE_LP && !mock_keys);
 	scans++;
 	if (!mock_scan_error)
 		memcpy(states, mock_entries, sizeof(mock_entries));
@@ -78,7 +84,7 @@ void talih_menu_scan(enum talih_entry_state states[TALIH_ENTRY_COUNT])
 const char *talih_entry_name(unsigned index)
 {
 	static const char *const names[] = { "lkboot_1", "lkboot_2", "lkboot_3", "lkboot_4" };
-	assert(early_menu && index < TALIH_ENTRY_COUNT);
+	assert(index < TALIH_ENTRY_COUNT);
 	return names[index];
 }
 
@@ -265,19 +271,19 @@ static void test_manager(const char *prefix)
 	tap(KEY_POWER);
 	tap(KEY_DOWN);
 	tap(KEY_POWER);
-	assert(page == PAGE_ADVANCED && current_page()->count == 4);
-	for (i = 0; i < 4; i++) {
-		assert(focused() == FB_UI_DEVICE || focused() == FB_UI_PARTITIONS ||
-		       focused() == FB_UI_LANGUAGE || focused() == FB_UI_BACK);
+	assert(page == PAGE_ADVANCED && current_page() == &pages[PAGE_ADVANCED]);
+	assert(current_page()->count == 6);
+	for (i = 0; i < 6; i++) {
+		assert(focused() == advanced_items[i]);
 		tap(KEY_DOWN);
 	}
-	assert(focused() == FB_UI_DEVICE && !scans && !bank_scans);
+	assert(focused() == FB_UI_ENTRIES && !scans && !bank_scans);
 	tap(KEY_UP);
 	assert(focused() == FB_UI_BACK);
 	tap(KEY_POWER);
 	assert(page == PAGE_BOOT && focused() == FB_UI_ADVANCED);
 	tap(KEY_POWER);
-	assert(page == PAGE_ADVANCED && focused() == FB_UI_DEVICE);
+	assert(page == PAGE_ADVANCED && focused() == FB_UI_ENTRIES);
 	key(KEY_POWER);
 	fb_ui_begin("getvar:product");
 	assert(page == PAGE_USB && !navigating && !armed && active);
@@ -605,6 +611,120 @@ static void test_banks(const char *prefix)
 	puts("PASS: lazy Boot Bank B/A and LP, carrier states, 16-cell labels, cancellation and USB isolation");
 }
 
+static void enter_usb_advanced(void)
+{
+	unsigned lp = scans, banks = bank_scans;
+	fb_ui_init();
+	assert(!early_menu && page == PAGE_USB);
+	now += 1600;
+	key(0);
+	tap(KEY_UP);
+	tap(KEY_UP);
+	assert(focused() == FB_UI_MANAGER);
+	tap(KEY_POWER);
+	assert(page == PAGE_BOOT && focused() == FB_UI_FASTBOOT);
+	tap(KEY_DOWN);
+	tap(KEY_POWER);
+	assert(page == PAGE_ADVANCED && focused() == FB_UI_ENTRIES && !early_menu);
+	assert(scans == lp && bank_scans == banks);
+}
+
+static void test_usb_manager(const char *prefix)
+{
+	static uint32_t early[PAGE_BYTES / sizeof(uint32_t)];
+	unsigned i, j, side, cancels;
+	mock_slot = "a";
+	early_slot = "_a";
+	mock_xyz[0] = mock_xyz[1] = 0;
+	mock_xyz[2] = 256;
+	fb_ui_usb(1);
+	mock_bank.state = TALIH_BANK_VALID;
+	for (i = 0; i < TALIH_ENTRY_COUNT; ++i)
+		mock_bank.entries[i] = mock_entries[i] = TALIH_ENTRY_READY;
+	/* 标题连接状态除外，同一焦点的来源页面在两个入口应逐像素一致。 */
+	for (i = 0; i < 4; ++i) {
+		struct rectangle area;
+		chinese = i < 2;
+		rotation = i * 90;
+		enter_advanced();
+		enter_sources();
+		assert(rotation == (int)i * 90);
+		memcpy(early, pixels, PAGE_BYTES);
+		fb_ui_shutdown();
+		enter_usb_advanced();
+		screen_preview(prefix, "usb-advanced");
+		enter_sources();
+		assert(rotation == (int)i * 90);
+		area = transform(0, 112, screen_width(), screen_height() - 112);
+		assert(area.w > 0 && area.h > 0);
+		for (int row = 0; row < area.h; ++row) {
+			unsigned off = (area.y + row) * STRIDE + area.x;
+			assert(!memcmp(early + off, pixels + off, area.w * sizeof(*pixels)));
+		}
+		screen_preview(prefix, "usb-sources");
+		fb_ui_shutdown();
+	}
+	chinese = 1;
+	rotation = 90;
+	for (side = 0; side < 3; ++side) {
+		for (i = 0; i < TALIH_ENTRY_COUNT; ++i) {
+			enter_usb_advanced();
+			enter_sources();
+			for (j = 0; j < side; ++j)
+				tap(KEY_DOWN);
+			tap(KEY_POWER);
+			if (side < 2) {
+				assert(scanned_side == (side ? 'a' : 'b'));
+				assert(page == (side ? PAGE_BANK_A : PAGE_BANK_B));
+			} else {
+				assert(page == PAGE_ENTRIES);
+			}
+			for (j = 0; j < i; ++j)
+				tap(KEY_DOWN);
+			check_launch((side < 2 ? FB_UI_BANK_1 : FB_UI_ENTRY_1) + i);
+			fb_ui_shutdown();
+		}
+	}
+	for (i = 0; i < 2; ++i) {
+		enter_usb_advanced();
+		for (j = 0; j < 3; ++j)
+			tap(KEY_DOWN);
+		tap(KEY_POWER);
+		assert(page == PAGE_DEBUG);
+		tap(KEY_DOWN);
+		if (i)
+			tap(KEY_DOWN);
+		check_launch(i ? FB_UI_KMEMLEAK : FB_UI_FTRACE);
+		fb_ui_shutdown();
+	}
+	enter_usb_advanced();
+	enter_sources();
+	mock_bank.state = TALIH_BANK_BLANK;
+	tap(KEY_POWER);
+	check_disabled(0);
+	screen_preview(prefix, "usb-blank");
+	tap(KEY_UP);
+	tap(KEY_POWER);
+	mock_bank.state = TALIH_BANK_VALID;
+	tap(KEY_POWER);
+	key(KEY_POWER);
+	assert(sample(KEY_POWER, CONFIRM_MS) == FB_UI_NONE && confirming);
+	cancels = menu_cancels;
+	fb_ui_begin("getvar:product");
+	assert(menu_cancels == cancels + 1 && !confirming && !armed && page == PAGE_USB);
+	assert(sample(0, 50) == FB_UI_NONE);
+	fb_ui_end(1, "");
+	key(0);
+	assert(!armed && entry_disabled(FB_UI_BANK_1));
+	now += 1600;
+	key(0);
+	assert(armed);
+	fb_ui_menu_error("Bank changed or read failed");
+	assert(!armed && page == PAGE_USB && !active && focused() == FB_UI_MANAGER);
+	fb_ui_shutdown();
+	puts("PASS: USB manager identical sources at 4 rotations; 8 Bank + 4 LP + 2 debug actions, host priority and recovery");
+}
+
 static void begin_range(const char *name, uint64_t total, uint64_t off, uint64_t size)
 {
 	char cmd[96];
@@ -864,6 +984,7 @@ int main(int argc, char **argv)
 	test_manager(argc > 5 ? argv[5] : NULL);
 	test_entries(entry_prefix);
 	test_banks(entry_prefix);
+	test_usb_manager(entry_prefix);
 	test_fetch(fetch_prefix);
 	assert(frame[0] == guard && frame[sizeof(frame) / sizeof(*frame) - 1] == guard);
 	puts("PASS: boot menu, USB navigation, Chinese, rotation, bounds, progress, debounce and hold/release");

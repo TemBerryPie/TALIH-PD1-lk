@@ -78,7 +78,7 @@ UINT32 DISP_GetVRamSize(void);
 #if defined(TALIH_PD1)
 /* Clear the para BCB and set/clear RTC PDN1 bit13 together so a fastboot
  * exit cannot fall back into fastboot through a stale BCB. */
-static void talih_clear_boot_flags(bool stay_fastboot)
+void talih_clear_boot_flags(bool stay_fastboot)
 {
 	recovery_clear_talih_bcb();
 	Set_Clr_RTC_PDN1_bit13(stay_fastboot);
@@ -668,27 +668,6 @@ void cmd_getvar(const char *arg, void *data, unsigned sz)
 	}
 	fastboot_fail("GetVar Variable Not found");
 }
-
-#ifdef TALIH_FASTBOOT_UI
-extern void mt_power_off(void);
-
-/* Local menu actions must not send a fastboot ACK to an idle host. */
-void fb_ui_execute(enum fb_ui_action action)
-{
-	if (action < FB_UI_START || action > FB_UI_POWER_OFF)
-		return;
-	fastboot_state = STATE_OFFLINE;
-	fb_ui_shutdown();
-	udc_stop();
-	msleep(200);
-	talih_clear_boot_flags(action == FB_UI_RESTART);
-	Set_RTC_Recovery_Mode(action == FB_UI_RECOVERY);
-	if (action == FB_UI_POWER_OFF)
-		mt_power_off();
-	else
-		mtk_arch_reset(1);
-}
-#endif
 
 void cmd_reboot(const char *arg, void *data, unsigned sz)
 {
