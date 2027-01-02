@@ -1039,12 +1039,13 @@ static void cmd_fetch(const char *arg, void *data, unsigned sz)
 		if (size > LP_MAX_FETCH_SIZE)
 			size = LP_MAX_FETCH_SIZE;
 	}
-	if (size == 0) {
-		fastboot_okay("Read 0 bytes");
-		return;
-	}
 	if (size > LP_MAX_FETCH_SIZE || size > part_size - offset) {
 		fastboot_fail("Invalid fetch size");
+		return;
+	}
+	fb_ui_fetch_begin(name, part_size, offset, size);
+	if (size == 0) {
+		fastboot_okay("Read 0 bytes");
 		return;
 	}
 
@@ -1076,14 +1077,19 @@ static void cmd_fetch(const char *arg, void *data, unsigned sz)
 			time_t timeout = (pos - offset + sent) % LP_HOST_READ_SIZE ?
 				LP_FETCH_USB_TIMEOUT_MS : LP_FETCH_DISK_WAIT_MS;
 
-			if (fetch_usb_write(s_io_buf + sent, w, timeout) != 0)
+			if (fetch_usb_write(s_io_buf + sent, w, timeout) != 0) {
+				pos += sent;
+				remaining -= sent;
 				goto fail_mid;
+			}
 			sent += w;
 		}
 		pos += n;
 		remaining -= n;
-		if (!((pos - offset) % LP_HOST_READ_SIZE))
-			fb_ui_progress(pos - offset, size);
+		/* Keep the host's MiB turnaround free of drawing. Sample halfway
+		 * through a read; the exact final position is committed on ACK. */
+		if (!remaining || (pos - offset) % LP_HOST_READ_SIZE == LP_HOST_READ_SIZE / 2)
+			fb_ui_fetch_progress(pos, remaining != 0);
 	}
 
 	if (fastboot_state == STATE_ERROR)
@@ -1093,6 +1099,7 @@ static void cmd_fetch(const char *arg, void *data, unsigned sz)
 	return;
 
 fail_mid:
+	fb_ui_fetch_progress(pos, 0);
 	dprintf(ALWAYS, "[LP] fetch stream aborted at off=0x%llx rem=0x%llx (recovering session)\n",
 		(unsigned long long)pos, (unsigned long long)remaining);
 	fetch_end_session_clean();

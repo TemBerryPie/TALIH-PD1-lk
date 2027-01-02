@@ -34,6 +34,9 @@ void fb_ui_execute(enum fb_ui_action action);
 void fb_ui_reboot_countdown(enum fb_ui_action action);
 void fb_ui_begin(const char *command);
 void fb_ui_progress(uint64_t done, uint64_t total);
+/* Validated partition-relative bytes, not USB frame or command counters. */
+void fb_ui_fetch_begin(const char *name, uint64_t total, uint64_t offset, uint64_t size);
+void fb_ui_fetch_progress(uint64_t position, int streaming);
 void fb_ui_end(int success, const char *message);
 #else
 #define fb_ui_init() ((void)0)
@@ -41,6 +44,8 @@ void fb_ui_end(int success, const char *message);
 #define fb_ui_usb(online) ((void)0)
 #define fb_ui_begin(command) ((void)0)
 #define fb_ui_progress(done, total) ((void)0)
+#define fb_ui_fetch_begin(name, total, offset, size) ((void)0)
+#define fb_ui_fetch_progress(position, streaming) ((void)0)
 #define fb_ui_end(success, message) ((void)0)
 #endif
 

@@ -251,8 +251,177 @@ static void test_manager(const char *prefix)
 	fb_ui_shutdown();
 }
 
+static void fetch_preview(const char *prefix, const char *name)
+{
+	char path[256];
+	if (prefix) {
+		snprintf(path, sizeof(path), "%s%s-%d.raw", prefix, name, rotation);
+		preview(path);
+	}
+}
+
+static void begin_range(const char *name, uint64_t total, uint64_t off, uint64_t size)
+{
+	char cmd[96];
+	snprintf(cmd, sizeof(cmd), "fetch:%s:0x%llx:0x%llx", name,
+		 (unsigned long long)off, (unsigned long long)size);
+	fb_ui_begin(cmd);
+	fb_ui_fetch_begin(name, total, off, size);
+	assert(active && fetch.state == FETCH_ACTIVE && fetch.pos == off && fetch.end == off + size);
+}
+
+static void ack_range(void)
+{
+	presented_area = 0;
+	fb_ui_fetch_progress(fetch.end, 0);
+	assert(!presented_area && percent < 100);
+	fb_ui_end(1, "");
+	fb_ui_end(0, "Transfer interrupted"); /* fetch_end_session_clean / no_reply */
+	assert(!active && fetch.state != FETCH_FAILED && presented_area < 45000);
+	assert(strlen(fetch.lines[0]) <= 28 && strlen(fetch.lines[1]) <= 28);
+	if (fetch.state == FETCH_COMPLETE || !fetch.prefix)
+		assert(sample(0, 50) == FB_UI_NONE && !fetch.busy);
+}
+
+static void test_fetch(const char *prefix)
+{
+	const uint64_t total = 3130347520ULL, chunk = 32ULL << 20, super = 15ULL << 30;
+	unsigned frames = 0, max_area = 0;
+	int last = 0;
+	rotation = 90;
+	fb_ui_usb(1);
+	fb_ui_init();
+	now = UINT32_MAX - 500;
+	for (unsigned i = 0; i < 94; ++i) {
+		uint64_t off = i * chunk, size = i == 93 ? 9785344 : chunk;
+		presented_area = 0;
+		begin_range("system_a", total, off, size);
+		assert(fetch.prefix && percent == last && (i == 0 || !presented_area));
+		if (i == 93)
+			fetch_preview(prefix, "tail");
+		for (uint64_t n = 512 << 10; n < size; n += 1 << 20) {
+			now += 31;
+			presented_area = 0;
+			fb_ui_fetch_progress(off + n, 1);
+			assert(fetch.pos == off + n && percent >= last && percent < 100);
+			assert(presented_area < 20000);
+			if (presented_area) ++frames;
+			if (presented_area > max_area) max_area = presented_area;
+			last = percent;
+		}
+		ack_range();
+		assert(fetch.pos == off + size && percent == (int)(fetch.pos * 100 / total));
+		assert(i == 93 ? fetch.state == FETCH_COMPLETE :
+		       fetch.state == FETCH_PARTIAL && presented_area < 20000 && fetch.busy);
+		last = percent;
+		if (i == 46) {
+			fetch_preview(prefix, "half");
+			presented_area = 0;
+			fb_ui_begin("getvar:partition-size:system_a");
+			fb_ui_end(1, "0xba955000");
+			assert(!visible && !presented_area && percent == last);
+		}
+	}
+	assert(percent == 100 && fetch.pos == total && !fetch.busy && frames <= 99);
+	fetch_preview(prefix, "complete");
+	printf("PASS: 94 system_a slices, %u in-stream updates, peak %u logical pixels\n", frames, max_area);
+
+	/* Abort partway through a buffer, then handle a delayed probe and rotate. */
+	begin_range("system_a", total, 0, chunk);
+	ack_range();
+	begin_range("system_a", total, chunk, chunk);
+	presented_area = 0;
+	fb_ui_fetch_progress(chunk + 16384, 0);
+	fb_ui_end(0, "Transfer interrupted");
+	assert(presented_area < 45000 && fetch.state == FETCH_FAILED && fetch.pos == chunk + 16384 && percent == 1);
+	now += 3000;
+	fb_ui_begin("getvar:product");
+	fb_ui_end(1, "test");
+	assert(!visible && fetch.state == FETCH_FAILED);
+	now += 1600;
+	pose(0, 256, 0, 4);
+	assert(rotation == 0 && fetch.state == FETCH_FAILED && percent == 1);
+	fetch_preview(prefix, "failed");
+	begin_range("system_a", total, chunk + 16384, 4096);
+	assert(!fetch.prefix);
+	ack_range();
+
+	/* Jump over 4 GiB, including a stand-alone read ending exactly at EOF. */
+	chinese = 0;
+	draw_screen();
+	begin_range("super", super, (5ULL << 30) + 123, 4096);
+	ack_range();
+	assert(!strcmp(fetch.lines[0], "POS 5368713339/16106127360B"));
+	assert(!strcmp(fetch.lines[1], "READ 4096/4096 B"));
+	fetch_preview(prefix, "seek");
+	begin_range("super", super, super - chunk, chunk);
+	ack_range();
+	assert(!fetch.prefix && fetch.state == FETCH_PARTIAL && percent < 100);
+	fetch_preview(prefix, "range-end");
+	begin_range("super", super, super, 0);
+	ack_range();
+	assert(!fetch.prefix && fetch.state == FETCH_PARTIAL);
+	assert(progress_percent(UINT64_MAX - 1, UINT64_MAX) == 99);
+	assert(progress_percent(UINT64_MAX / 3, UINT64_MAX) == 33);
+	assert(progress_percent(UINT64_MAX, UINT64_MAX) == 100);
+
+	/* Neither a lost final ACK nor a disconnect can complete a partition. */
+	begin_range("boot_a", chunk, 0, chunk);
+	fb_ui_fetch_progress(chunk, 0);
+	fb_ui_end(0, "USB disconnected");
+	assert(fetch.state == FETCH_FAILED && percent == 99);
+	begin_range("system_a", total, 0, chunk);
+	ack_range();
+	fb_ui_usb(0);
+	fb_ui_usb(1);
+	begin_range("system_a", total, chunk, chunk);
+	assert(!fetch.prefix);
+	ack_range();
+	begin_range("system_a", total, 0, chunk);
+	ack_range();
+	begin_range("system_b", total, chunk, chunk);
+	assert(!fetch.prefix);
+	ack_range();
+	begin_range("system_a", total, 0, chunk);
+	ack_range();
+	now += 1600;
+	pose(256, 0, 0, 4);
+	assert(rotation == 90 && !fetch.busy && percent == 1);
+	begin_range("system_a", total, chunk, chunk);
+	assert(fetch.prefix && percent == 1);
+	ack_range();
+	begin_range("system_a", total, total - 1024, 1024);
+	ack_range();
+	assert(fetch.state == FETCH_PARTIAL && !fetch.prefix);
+	begin_range("boot_a", chunk, 0, chunk);
+	fb_ui_fetch_progress(chunk, 0);
+	fb_ui_usb(0);
+	fb_ui_end(1, "");
+	assert(fetch.state == FETCH_FAILED && percent == 99 && !shown_usb);
+	fb_ui_usb(1);
+	begin_range("expdb", 20 << 20, 0, 20 << 20);
+	ack_range();
+	assert(percent == 100 && fetch.state == FETCH_COMPLETE);
+	fb_ui_begin("fetch:bad");
+	fb_ui_end(0, "Invalid partition name");
+	assert(fetch.state == FETCH_NONE);
+	for (int i = 0; i < 2; ++i) {
+		fb_ui_begin(i ? "flash:boot_a" : "download:02000000");
+		now += 200;
+		fb_ui_progress(18 << 20, chunk);
+		assert(percent == 56 && fetch.state == FETCH_NONE);
+		fb_ui_end(1, "");
+	}
+	fb_ui_shutdown();
+}
+
 int main(int argc, char **argv)
 {
+	const char *fetch_prefix = NULL;
+	if (argc == 3 && !strcmp(argv[1], "--fetch")) {
+		fetch_prefix = argv[2];
+		argc = 1;
+	}
 	static const uint32_t guard = 0xabba1234;
 	char long_command[4032];
 	frame[0] = frame[sizeof(frame) / sizeof(*frame) - 1] = guard;
@@ -297,18 +466,19 @@ int main(int argc, char **argv)
 	key(0);
 	key(KEY_POWER);
 	assert(sample(KEY_POWER, 1050) == FB_UI_NONE && holding && !confirming);
-	fb_ui_begin("fetch:system_a:0:0x2000000");
+	fb_ui_begin("fetch:boot_a:0:0x2000000");
+	fb_ui_fetch_begin("boot_a", 32 << 20, 0, 32 << 20);
 	assert(active && !confirming && !holding && !armed);
 	assert(sample(KEY_POWER, 2000) == FB_UI_NONE);
-	fb_ui_progress(18 << 20, 32 << 20);
+	fb_ui_fetch_progress(18 << 20, 1);
 	assert(percent == 56);
-	fb_ui_progress(20 << 20, 32 << 20);
+	fb_ui_fetch_progress(20 << 20, 1);
 	assert(percent == 56);
 	if (argc > 2)
 		preview(argv[2]);
 	fb_ui_end(0, "Transfer interrupted");
 	fb_ui_begin("getvar:product");
-	assert(!visible && !strcmp(operation, "fetch:system_a:0:0x2000000"));
+	assert(!visible && !strcmp(operation, "fetch:boot_a"));
 	fb_ui_end(1, "");
 	memset(long_command, 'x', sizeof(long_command) - 1);
 	long_command[sizeof(long_command) - 1] = 0;
@@ -343,6 +513,7 @@ int main(int argc, char **argv)
 		assert(now - start == 3000 && last_step == 30);
 	}
 	test_manager(argc > 5 ? argv[5] : NULL);
+	test_fetch(fetch_prefix);
 	assert(frame[0] == guard && frame[sizeof(frame) / sizeof(*frame) - 1] == guard);
 	puts("PASS: boot menu, USB navigation, Chinese, rotation, bounds, progress, debounce and hold/release");
 	return 0;

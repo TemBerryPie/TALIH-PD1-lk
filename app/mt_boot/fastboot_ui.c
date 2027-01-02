@@ -6,7 +6,7 @@
 #include "talih_zh.h"
 
 #ifdef FB_UI_HOST
-#define TALIH_BUILD_TAG "M5.0-rc1 host"
+#define TALIH_BUILD_TAG "Host preview"
 #else
 #include <bootctrl.h>
 #include <part_interface.h>
@@ -50,10 +50,23 @@ extern unsigned int DISP_GetFBRamSize(void);
 
 #ifndef FB_UI_HOST
 static thread_t *owner;
+#else
+static unsigned presented_area;
 #endif
 static uint32_t *pixels;
 static volatile int usb_configured;
+static volatile unsigned usb_disconnects;
 static int shown_usb, active, visible, percent, navigating;
+/* One fetch can span many commands. Only a successful, gapless prefix
+ * starting at zero can be promoted to a completed partition. */
+static struct {
+	enum { FETCH_NONE, FETCH_ACTIVE, FETCH_PARTIAL, FETCH_COMPLETE, FETCH_FAILED } state;
+	char name[48]; /* full cmd_fetch name, never the truncated display text */
+	uint64_t total, offset, end, pos;
+	unsigned disconnects;
+	int prefix, busy;
+	char lines[2][32];
+} fetch;
 static uint32_t last_frame, last_command, pressed_at;
 static unsigned previous_key, stable_key;
 static int armed, holding, confirming;
@@ -145,7 +158,8 @@ static void present(int x, int y, int w, int h)
 		arch_clean_cache_range((addr_t)p, r.w * sizeof(*p));
 	}
 #else
-	(void)x; (void)y; (void)w; (void)h;
+	(void)x; (void)y;
+	presented_area += w * h;
 #endif
 }
 
@@ -242,10 +256,121 @@ static void status(const char *label, uint32_t color, const char *detail)
 	box(x, y, panel_width(), panel_height(), PANEL);
 	box(x, y, 6, panel_height(), color);
 	text(x + 30, y + 24, 3, color, label, 19);
-	text(x + 30, y + 92, 2, WHITE, operation, 29);
+	text(x + 30, y + (fetch.state && portrait() ? 72 : 92), 2, WHITE, operation, 29);
 	text(x + 30, y + 142, 2, MUTED, detail, 29);
 	box(x + 30, bar_y(), panel_width() - 62, 10, LINE);
 	present(x, y, panel_width(), panel_height());
+}
+
+/* floor(100 * pos / total), including very large partition byte counts. */
+static unsigned progress_percent(uint64_t pos, uint64_t total)
+{
+	if (!total)
+		return 0;
+	if (pos <= (uint64_t)-1 / 100)
+		return (unsigned)(pos * 100 / total);
+	/* In this range the truncated divisor can overestimate by at most one. */
+	uint64_t step = total / 100;
+	unsigned p = (unsigned)(pos / step);
+	return p - (pos - p * step < (p * (total % 100) + 99) / 100);
+}
+
+/* Only touch changed ASCII cells, not the whole status panel or footer. */
+static void fetch_line(int row, const char *s)
+{
+	char *old = fetch.lines[row];
+	int x = panel_x() + 30, y = panel_y() + (portrait() ? 112 : 138) + row * 40;
+	int first = 0, n = strlen(s), end = strlen(old);
+	while (first < n && s[first] == old[first])
+		first++;
+	if (n == end) {
+		while (end > first && s[end - 1] == old[end - 1])
+			end--;
+	} else if (n > end) {
+		end = n;
+	}
+	if (first == end)
+		return;
+	x += 16 * first;
+	box(x, y, 16 * (end - first), 32, PANEL);
+	text(x, y, 2, row ? MUTED : WHITE, s + first, end - first);
+	present(x, y, 16 * (end - first), 32);
+	memcpy(old, s, n + 1);
+}
+
+static void fetch_numbers(uint32_t color)
+{
+	char line[32], label[8];
+	int x = panel_x() + 30, y = bar_y(), w = panel_width() - 62;
+	unsigned shift = fetch.total < (1ULL << 20) ? 0 : (fetch.total >> 20) < 100000000 ? 20 : 40;
+	int value = progress_percent(fetch.pos, fetch.total);
+	/* A final payload is not a successful final acknowledgement. */
+	if (fetch.prefix && value == 100 && fetch.state != FETCH_COMPLETE)
+		value = 99;
+	if (fetch.prefix)
+		snprintf(label, sizeof(label), "%u%%", (unsigned)value);
+	else
+		snprintf(label, sizeof(label), "POS");
+	/* Use exact seek positions when both byte counts fit in 28 cells. */
+	if (!fetch.prefix && fetch.total < 100000000000ULL)
+		snprintf(line, sizeof(line), "POS %llu/%lluB", (unsigned long long)fetch.pos,
+			 (unsigned long long)fetch.total);
+	else
+		snprintf(line, sizeof(line), "%s %llu/%llu %s", label,
+			 (unsigned long long)(fetch.pos >> shift), (unsigned long long)(fetch.total >> shift),
+			 !shift ? "B" : shift == 20 ? "MiB" : "TiB");
+	fetch_line(0, line);
+	if (fetch.prefix)
+		snprintf(line, sizeof(line), "READ %llu B", (unsigned long long)fetch.pos);
+	else
+		snprintf(line, sizeof(line), "READ %u/%u B", (unsigned)(fetch.pos - fetch.offset),
+			 (unsigned)(fetch.end - fetch.offset)); /* bounded by max-fetch-size */
+	fetch_line(1, line);
+	if (fetch.prefix && percent == value)
+		return;
+	if (fetch.prefix) {
+		int start = w * percent / 100;
+		int width = w * value / 100 - start;
+		box(x + start, y, width, 10, color);
+		present(x + start, y, width, 10);
+	} else {
+		/* A seek is a position marker, never a filled partition bar. */
+		int mark = (w - 6) * value / 100;
+		box(x, y, w, 10, LINE);
+		box(x + mark, y, 6, 10, color);
+		present(x, y, w, 10);
+	}
+	percent = fetch.prefix ? value : -1;
+}
+
+static void fetch_panel(int full)
+{
+	const char *label = fetch.prefix ? TR("分区传输", "Partition fetch") : TR("本次传输", "Range fetch");
+	uint32_t color = BLUE;
+	if (fetch.state == FETCH_FAILED) {
+		label = TR("失败", "Failed");
+		color = RED;
+	} else if (fetch.state == FETCH_COMPLETE) {
+		label = TR("完成", "Complete");
+		color = GREEN;
+	} else if (!fetch.prefix && fetch.state == FETCH_PARTIAL) {
+		label = TR("本次传输 OK", "Range OK");
+	}
+	if (full) {
+		status(label, color, "");
+		memset(fetch.lines, 0, sizeof(fetch.lines));
+	} else {
+		/* An abort may already have a getvar waiting. Repaint just the
+		 * heading, accent and counters; leave the footer to idle polling. */
+		int x = panel_x(), y = panel_y();
+		box(x, y, 6, panel_height(), color);
+		present(x, y, 6, panel_height());
+		box(x + 30, y + 24, 15 * 24, 48, PANEL);
+		text(x + 30, y + 24, 3, color, label, 15);
+		present(x + 30, y + 24, 15 * 24, 48);
+	}
+	percent = 0;
+	fetch_numbers(color);
 }
 
 static void header(void)
@@ -435,8 +560,12 @@ static void draw_screen(void)
 	connection();
 	menu();
 	if (page == PAGE_USB) {
-		operation[0] = 0;
-		status(TR("就绪", "Ready"), GREEN, TR("等待 USB 操作", "Waiting for a command"));
+		if (fetch.state) {
+			fetch_panel(1);
+		} else {
+			operation[0] = 0;
+			status(TR("就绪", "Ready"), GREEN, TR("等待 USB 操作", "Waiting for a command"));
+		}
 	} else {
 		details();
 	}
@@ -449,6 +578,7 @@ static int start_ui(int early)
 	early_menu = early;
 	open_page(early ? PAGE_BOOT : PAGE_USB, FB_UI_START);
 	armed = holding = confirming = navigating = active = visible = 0;
+	memset(&fetch, 0, sizeof(fetch));
 	previous_key = stable_key = 0;
 #ifndef FB_UI_HOST
 	uint32_t *base = mt_get_fb_addr();
@@ -508,7 +638,10 @@ enum fb_ui_action talih_boot_menu(void)
 
 void fb_ui_usb(int online)
 {
-	/* May be called in USB interrupt context. */
+	/* May be called in USB interrupt context. Even a short disconnect
+	 * between two polls must break the contiguous fetch chain. */
+	if (!online)
+		usb_disconnects++;
 	usb_configured = online;
 }
 
@@ -536,6 +669,11 @@ enum fb_ui_action fb_ui_poll(void)
 		return FB_UI_NONE;
 	if (!early_menu && usb_configured != shown_usb)
 		connection();
+	if (fetch.busy && (fetch.state != FETCH_PARTIAL || !fetch.prefix ||
+	                   now - last_command >= 1500 || fetch.disconnects != usb_disconnects)) {
+		fetch.busy = 0;
+		keys_hint();
+	}
 	if (!early_menu && now - last_command < 1500)
 		return FB_UI_NONE;
 	key = keys();
@@ -604,6 +742,12 @@ enum fb_ui_action fb_ui_poll(void)
 	return FB_UI_NONE;
 }
 
+static void usb_busy(void)
+{
+	footer(chinese ? "USB 传输中" : portrait() ? "USB busy   /   Keep cable connected" :
+	       "USB operation in progress   /   Keep cable connected", AMBER);
+}
+
 void fb_ui_begin(const char *command)
 {
 	uint32_t now = current_time();
@@ -617,18 +761,68 @@ void fb_ui_begin(const char *command)
 		draw_screen();
 	}
 	/* Keep automatic getvar probes from hiding the last transfer result. */
-	visible = strncmp(command, "getvar:", 7) || now - last_command >= 1500;
+	visible = strncmp(command, "getvar:", 7) || (!fetch.state && now - last_command >= 1500);
 	if (!visible)
 		return;
 	if (shown_usb != usb_configured)
 		connection();
+	/* Wait for cmd_fetch to resolve the real partition and validate bounds.
+	 * A rejected request still gets a normal FAIL, without echoing its args. */
+	if (!strncmp(command, "fetch:", 6)) {
+		memcpy(operation, "fetch", sizeof("fetch"));
+		return;
+	}
+	fetch.state = FETCH_NONE;
+	fetch.busy = 0;
 	/* Do not echo OEM arguments or arbitrary download contents to the screen. */
 	snprintf(operation, sizeof(operation), "%s", !strncmp(command, "oem ", 4) ? "OEM command" : command);
 	percent = -1;
 	last_frame = now;
 	status(TR("处理中", "Working"), BLUE, "");
-	footer(chinese ? "USB 传输中" : portrait() ? "USB busy   /   Keep cable connected" :
-	       "USB operation in progress   /   Keep cable connected", AMBER);
+	usb_busy();
+}
+
+void fb_ui_fetch_begin(const char *name, uint64_t total, uint64_t offset, uint64_t size)
+{
+	unsigned generation = usb_disconnects;
+	int next;
+	if (!active || !visible || offset > total || size > total - offset)
+		return;
+	next = fetch.state == FETCH_PARTIAL && fetch.prefix && fetch.disconnects == generation &&
+	       fetch.pos == offset && fetch.total == total && size && !strcmp(fetch.name, name);
+	fetch.state = FETCH_ACTIVE;
+	fetch.prefix = next || (!offset && size);
+	fetch.disconnects = generation;
+	fetch.total = total;
+	fetch.offset = fetch.pos = offset;
+	fetch.end = offset + size;
+	snprintf(operation, sizeof(operation), "fetch:%s", name);
+	if (!next) {
+		snprintf(fetch.name, sizeof(fetch.name), "%s", name);
+		fetch_panel(1);
+		last_frame = current_time();
+	}
+	if (!fetch.busy) {
+		fetch.busy = 1;
+		usb_busy();
+	}
+}
+
+void fb_ui_fetch_progress(uint64_t position, int streaming)
+{
+	uint32_t now;
+	/* Only cmd_fetch, on the fastboot thread, reports successful USB writes. */
+	if (fetch.state != FETCH_ACTIVE || position < fetch.pos || position > fetch.end)
+		return;
+	fetch.pos = position;
+	if (!streaming)
+		return;
+	now = current_time();
+	if (now - last_frame < 250)
+		return;
+	last_frame = now;
+	if (!fetch.prefix || progress_percent(position, fetch.total) != (unsigned)percent)
+		fetch_numbers(BLUE);
 }
 
 void fb_ui_progress(uint64_t done, uint64_t total)
@@ -640,13 +834,13 @@ void fb_ui_progress(uint64_t done, uint64_t total)
 	if (current_thread != owner)
 		return;
 #endif
-	if (!active || !visible || !total || done > total)
+	if (!active || !visible || fetch.state || !total || done > total)
 		return;
 	now = current_time();
 	if (now - last_frame < 150)
 		return;
 	last_frame = now;
-	value = (int)(done * 100 / total);
+	value = progress_percent(done, total);
 	if (value == percent)
 		return;
 	percent = value;
@@ -668,6 +862,25 @@ void fb_ui_end(int success, const char *message)
 		connection();
 	if (!visible)
 		return;
+	if (fetch.state == FETCH_ACTIVE) {
+		if (!success || fetch.pos != fetch.end || fetch.disconnects != usb_disconnects)
+			fetch.state = FETCH_FAILED;
+		else if (fetch.prefix && fetch.pos == fetch.total)
+			fetch.state = FETCH_COMPLETE;
+		else
+			fetch.state = FETCH_PARTIAL;
+		if (fetch.state == FETCH_PARTIAL && fetch.prefix) {
+			/* The next command may be another slice. Keep the panel and
+			 * footer in place; polling restores the key hint when idle. */
+			fetch_numbers(BLUE);
+			last_frame = last_command;
+			return;
+		}
+		fetch_panel(0);
+		return;
+	}
+	fetch.state = FETCH_NONE;
+	fetch.busy = 0;
 	status(success ? TR("完成", "Complete") : TR("失败", "Failed"), success ? GREEN : RED,
 	       success ? TR("就绪", "Ready for next command") : message ? message : "Transfer stopped");
 	if (success)
