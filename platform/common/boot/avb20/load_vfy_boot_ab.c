@@ -630,7 +630,7 @@ static AvbIOResult ram_boot_partition(AvbOps *ops, const char *name, size_t requ
 		return AVB_IO_RESULT_ERROR_IO;
 	*out = ops->user_data;
 	*actual = requested;
-	pal_log_err("[RAMBOOT] source=USB partition=%s bytes=%u\n", name, (unsigned)requested);
+	pal_log_err("[RAMBOOT] preloaded partition=%s bytes=%u\n", name, (unsigned)requested);
 	return AVB_IO_RESULT_OK;
 }
 

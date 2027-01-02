@@ -199,8 +199,9 @@ static int info_page(void)
 static void menu(void)
 {
 	const struct menu_page_data *data = current_page();
-	int i, start = (selected / 5) * 5;
-	int width = portrait() ? 672 : 400;
+	int compact = data->count > 5;
+	int step = compact ? 52 : 63, height = compact ? 46 : 54;
+	int i, width = portrait() ? 672 : 400;
 	if (info_page()) {
 		int y = portrait() ? 884 : 586;
 		box(64, y, content_width(), 54, BLUE);
@@ -210,15 +211,17 @@ static void menu(void)
 		return;
 	}
 	box(64, 334, width, 306, BG);
-	for (i = start; i < start + 5 && i < (int)data->count; i++) {
-		int y = 334 + 63 * (i - start);
-		int focus = selected == i;
-		const char *label = caption(data->items[i]);
-		int scale = !portrait() && data->items[i] == FB_UI_KMEMLEAK && !chinese ? 2 : 3;
-		box(64, y, width, 54, focus ? (confirming ? AMBER : BLUE) : PANEL);
-		text(84, y + 27 - 8 * scale, scale, focus ? BG : WHITE, label, (width - 60) / (8 * scale));
+	for (i = 0; i < (int)data->count; i++) {
+		enum fb_ui_action action = data->items[i];
+		int y = 334 + step * i, center = y + height / 2;
+		int focus = selected == i, disabled = entry_disabled(action);
+		int scale = compact || (!portrait() && action == FB_UI_KMEMLEAK && !chinese) ? 2 : 3;
+		uint32_t fill = disabled ? LINE : confirming ? AMBER : BLUE;
+		uint32_t ink = disabled ? MUTED : focus ? BG : WHITE;
+		box(64, y, width, height, focus ? fill : PANEL);
+		text(84, center - 8 * scale, scale, ink, caption(action), (width - 60) / (8 * scale));
 		if (focus)
-			text(64 + width - 36, y + 11, 2, BG, ">", 1);
+			text(64 + width - 36, center - 16, 2, ink, ">", 1);
 	}
 	present(64, 334, width, 306);
 }
@@ -235,8 +238,12 @@ static void keys_hint(void)
 {
 	if (info_page())
 		footer(TR("电源键返回上级", "POWER  Back"), MUTED);
+	else if (entry_disabled(focused()))
+		footer(TR("音量键选择", "VOL +/-  Move"), MUTED);
 	else if (is_navigation(focused()))
 		footer(TR("音量键选择    /    电源键确认", "VOL +/-  Move    POWER  Select"), MUTED);
+	else if (early_menu && chinese && portrait())
+		footer("音量键选择  /  长按电源键三秒后松开确认", MUTED);
 	else
 		footer(TR("音量键选择    /    长按电源键三秒后松开确认",
 		          "VOL +/-  Move    POWER  Hold 3s, release"), MUTED);
@@ -377,7 +384,7 @@ static void header(void)
 {
 	box(64, 126, content_width(), 154, BG);
 	const struct menu_page_data *data = current_page();
-	text(64, 136, portrait() ? 3 : 5, WHITE, chinese ? data->zh : data->en, 10);
+	text(64, 136, portrait() ? 3 : 5, WHITE, chinese ? data->zh : data->en, 11);
 	text(portrait() ? 348 : 538, 164, 2, BLUE, TALIH_BUILD_TAG, 24);
 	text(portrait() ? 348 : 538, 206, 2, MUTED, "MT8788  /  UFS  /  VAB", 29);
 	slot();
@@ -498,10 +505,22 @@ static void information(void)
 	present(64, 334, content_width(), 4 * step);
 }
 
+static const char *entry_status(enum talih_entry_state state)
+{
+	switch (state) {
+	case TALIH_ENTRY_MISSING: return TR("缺失", "Missing");
+	case TALIH_ENTRY_READY: return TR("就绪", "Ready");
+	case TALIH_ENTRY_INVALID: return TR("无效", "Invalid");
+	default: return TR("不可用", "Unavailable");
+	}
+}
+
 static void details(void)
 {
+	enum fb_ui_action action = focused();
 	const char *line = early_menu ? TR("启动管理器", "Boot manager") : "LK Fastboot / USB";
-	const char *extra = NULL;
+	const char *extra = NULL, *hint;
+	int disabled = entry_disabled(action);
 	int x = panel_x(), y = panel_y();
 	if (page == PAGE_USB)
 		return;
@@ -509,7 +528,18 @@ static void details(void)
 		information();
 		return;
 	}
-	switch (focused()) {
+	switch (action) {
+	case FB_UI_ENTRIES:
+		line = "4 x 32 MiB";
+		extra = TR("仅本次启动", "This boot only");
+		break;
+	case FB_UI_ENTRY_1:
+	case FB_UI_ENTRY_2:
+	case FB_UI_ENTRY_3:
+	case FB_UI_ENTRY_4:
+		line = entry_status(entry_states[action - FB_UI_ENTRY_1]);
+		extra = disabled ? "32 MiB" : TR("32 MiB  /  仅本次启动", "32 MiB  /  This boot only");
+		break;
 	case FB_UI_START:
 		line = TR("默认启动", "Default boot");
 		extra = "Android / VAB";
@@ -523,17 +553,26 @@ static void details(void)
 	case FB_UI_FTRACE:
 	case FB_UI_KMEMLEAK:
 		line = TR("仅本次有效", "This boot only");
-		extra = focused() == FB_UI_FTRACE ? "androidboot.boot_trace=1" : "kmemleak=on";
+		extra = action == FB_UI_FTRACE ? "androidboot.boot_trace=1" : "kmemleak=on";
+		break;
+	case FB_UI_BACK:
+		if (page == PAGE_ENTRIES)
+			line = caption(FB_UI_ADVANCED);
 		break;
 	default: break;
 	}
+	if (disabled)
+		hint = TR("不可启动", "Cannot boot");
+	else if (is_navigation(action))
+		hint = TR("电源键确认", "Press POWER");
+	else
+		hint = TR("长按电源键三秒后松开确认", "Hold POWER 3s, then release");
 	box(x, y, panel_width(), panel_height(), PANEL);
-	text(x + 24, y + 24, 2, GREEN, caption(focused()), 29);
+	text(x + 24, y + 24, 2, disabled ? MUTED : GREEN, caption(action), 29);
 	text(x + 24, y + 80, 2, WHITE, line, 29);
 	if (extra)
 		text(x + 24, y + 130, 2, MUTED, extra, 29);
-	text(x + 24, y + panel_height() - 62, 2, MUTED, is_navigation(focused()) ?
-	     TR("电源键确认", "Press POWER") : TR("长按电源键三秒后松开确认", "Hold POWER 3s, then release"), 29);
+	text(x + 24, y + panel_height() - 62, 2, MUTED, hint, 29);
 	present(x, y, panel_width(), panel_height());
 }
 
@@ -610,7 +649,7 @@ void fb_ui_init(void)
 	if (!start_ui(0))
 		return;
 #ifndef FB_UI_HOST
-	fastboot_publish("talih-ui", "M6");
+	fastboot_publish("talih-ui", "M7");
 	fastboot_publish("talih-rotation", rotation_value);
 	fastboot_publish("talih-gravity", fb_rotation_gravity());
 #endif
@@ -714,7 +753,7 @@ enum fb_ui_action fb_ui_poll(void)
 		return FB_UI_NONE;
 	}
 	stable_key = key;
-	if (confirming && !key) {
+	if (confirming && !key && !entry_disabled(focused())) {
 		holding = confirming = armed = 0;
 		return focused();
 	}
@@ -736,7 +775,7 @@ enum fb_ui_action fb_ui_poll(void)
 		menu();
 		details();
 		keys_hint();
-	} else if (key == KEY_POWER) {
+	} else if (key == KEY_POWER && !entry_disabled(focused())) {
 		if (is_navigation(focused())) {
 			navigating = 1;
 		} else {

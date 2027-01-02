@@ -19,6 +19,7 @@ extern void mtk_wdt_disable(void);
 #define MODULE_NAME "[BOOT_MENU]"
 #ifdef TALIH_FASTBOOT_UI
 #include <fastboot_ui.h>
+#include <talih_trial.h>
 #include <bootargs.h>
 extern void mt_power_off(void);
 #else
@@ -33,8 +34,14 @@ void boot_mode_menu_select()
 	enum fb_ui_action action = talih_boot_menu();
 
 	g_boot_menu = true;
-	dprintf(ALWAYS, "[BOOT_MENU] M5 action=%d\n", action);
+	dprintf(ALWAYS, "[BOOT_MENU] action=%d\n", action);
 	switch (action) {
+	case FB_UI_ENTRY_1:
+	case FB_UI_ENTRY_2:
+	case FB_UI_ENTRY_3:
+	case FB_UI_ENTRY_4:
+		g_boot_mode = talih_select_entry(action - FB_UI_ENTRY_1) ? FASTBOOT : NORMAL_BOOT;
+		break;
 	case FB_UI_START:
 		g_boot_mode = NORMAL_BOOT;
 		break;

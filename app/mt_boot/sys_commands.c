@@ -91,8 +91,7 @@ extern struct fastboot_cmd *cmdlist;
 #include "boot_handoff.h"
 #ifdef TALIH_PD1
 #include <load_vfy_boot.h>
-#include <libfdt.h>
-#include "talih_boot_image.h"
+#include "talih_trial.h"
 #endif
 extern const char *mt_disp_get_lcm_id(void);
 extern unsigned int memory_size();
@@ -617,6 +616,17 @@ void cmd_getvar(const char *arg, void *data, unsigned sz)
 		fastboot_okay("Done!!");
 		return;
 	}
+#ifdef TALIH_PD1
+	if (!strcmp(arg, "talih-entries")) {
+		talih_entry_summary(response, sizeof(response));
+		fastboot_okay(response);
+		return;
+	}
+	if (!strcmp(arg, "talih-entry-error")) {
+		fastboot_okay(talih_trial_error());
+		return;
+	}
+#endif
 	if (lp_fastboot_getvar(arg))
 		return;
 	for (var = varlist; var; var = var->next) {
@@ -691,7 +701,6 @@ extern unsigned int g_bimg_sz;
 void cmd_boot(const char *arg, void *data, unsigned sz)
 {
 #ifdef TALIH_PD1
-	const void *fdt = NULL;
 	const char *reason;
 	const char *slot = bcab_cached_suffix();
 
@@ -700,13 +709,13 @@ void cmd_boot(const char *arg, void *data, unsigned sz)
 		fastboot_fail("RAM boot requires a successful active slot");
 		return;
 	}
-	reason = talih_check_boot(data, sz, get_dtbo_img_size(), &fdt);
-	if (reason || !get_dtbo_load_addr() || fdt_check_header(fdt)) {
-		fastboot_fail(reason ? reason : "Invalid device tree");
+	reason = talih_validate_preloaded(data, sz);
+	if (reason) {
+		fastboot_fail(reason);
 		return;
 	}
 
-	dprintf(ALWAYS, "[RAMBOOT] begin bytes=%u slot=%s\n", sz, slot);
+	dprintf(ALWAYS, "[RAMBOOT] source=USB bytes=%u slot=%s\n", sz, slot);
 	g_boot_mode = NORMAL_BOOT;
 	if (load_vfy_boot_ram(data, sz) || !g_boot_info.img_loaded ||
 	    !cmdline_append("androidboot.talih_boot_source=ram")) {

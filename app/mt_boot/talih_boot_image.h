@@ -15,15 +15,13 @@ static uint32_t talih_be32(const uint8_t *p)
 	return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
 }
 
-static const char *talih_check_boot(const void *data, uint32_t size, uint32_t overlay_size,
-				   const void **fdt)
+/* 扫描时仅读取头部，size 是镜像容器的实际容量。 */
+static const char *talih_check_header(const struct bootimg_hdr *h, uint32_t size, uint32_t *dtb_offset)
 {
-	const struct bootimg_hdr *h = data;
-	const uint8_t *base = data, *kernel, *tree;
-	uint32_t page, off, bytes, total, i;
+	uint32_t page, off, i;
 	const char *args;
 
-	if (!data || size < sizeof(*h) || size > TALIH_BOOT_CAPACITY)
+	if (!h || size < sizeof(*h) || size > TALIH_BOOT_CAPACITY)
 		return "Invalid boot image size";
 	if (memcmp(h->magic, BOOTIMG_MAGIC, BOOTIMG_MAGIC_SZ) ||
 	    h->header_version != BOOT_HEADER_VERSION_TWO || h->header_size != sizeof(*h))
@@ -51,7 +49,21 @@ static const char *talih_check_boot(const void *data, uint32_t size, uint32_t ov
 	if (i >= BOOTIMG_ARGS_SZ - 22 || strncmp(args + i, "bootopt=64S3,32N2,64N2", 22) ||
 	    args[BOOTIMG_ARGS_SZ - 1] || h->extra_cmdline[0])
 		return "Expected TALIH ARM64 boot arguments";
-	kernel = base + page;
+	if (dtb_offset)
+		*dtb_offset = off;
+	return NULL;
+}
+
+static inline const char *talih_check_boot(const void *data, uint32_t size, uint32_t overlay_size,
+				          const void **fdt)
+{
+	const struct bootimg_hdr *h = data;
+	const uint8_t *base = data, *kernel, *tree;
+	uint32_t off, bytes, total;
+	const char *reason = talih_check_header(h, size, &off);
+	if (reason)
+		return reason;
+	kernel = base + h->page_sz;
 	if (kernel[0] != 0x1f || kernel[1] != 0x8b || kernel[2] != 8 || kernel[3] != 0)
 		return "Expected plain gzip kernel";
 

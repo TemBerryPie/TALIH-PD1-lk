@@ -45,6 +45,25 @@ static int mxc_ctrl(uint8_t value)
 #include "../fastboot_rotation.c"
 #include "../fastboot_ui.c"
 
+static unsigned scans;
+static int mock_scan_error;
+static enum talih_entry_state mock_entries[TALIH_ENTRY_COUNT];
+
+void talih_menu_scan(enum talih_entry_state states[TALIH_ENTRY_COUNT])
+{
+	assert(early_menu);
+	scans++;
+	if (!mock_scan_error)
+		memcpy(states, mock_entries, sizeof(mock_entries));
+}
+
+const char *talih_entry_name(unsigned index)
+{
+	static const char *const names[] = { "lkboot_1", "lkboot_2", "lkboot_3", "lkboot_4" };
+	assert(early_menu && index < TALIH_ENTRY_COUNT);
+	return names[index];
+}
+
 static uint32_t frame[WIDTH * HEIGHT * 4 + 2];
 static enum fb_ui_action sample(unsigned keys, unsigned ms)
 {
@@ -171,6 +190,8 @@ static void test_manager(const char *prefix)
 	key(0);
 	assert(page == PAGE_BOOT);
 	tap(KEY_POWER);
+	assert(page == PAGE_ADVANCED && focused() == FB_UI_ENTRIES && !scans);
+	tap(KEY_DOWN);
 	assert(page == PAGE_ADVANCED && focused() == FB_UI_DEVICE);
 	tap(KEY_POWER);
 	assert(page == PAGE_DEVICE);
@@ -228,10 +249,10 @@ static void test_manager(const char *prefix)
 	tap(KEY_POWER);
 	assert(page == PAGE_ADVANCED && current_page()->count == 4);
 	for (i = 0; i < 4; i++) {
-		assert(focused() != FB_UI_DEBUG);
+		assert(focused() != FB_UI_DEBUG && focused() != FB_UI_ENTRIES && !is_entry(focused()));
 		tap(KEY_DOWN);
 	}
-	assert(focused() == FB_UI_DEVICE);
+	assert(focused() == FB_UI_DEVICE && !scans);
 	tap(KEY_UP);
 	assert(focused() == FB_UI_BACK);
 	tap(KEY_POWER);
@@ -251,13 +272,135 @@ static void test_manager(const char *prefix)
 	fb_ui_shutdown();
 }
 
-static void fetch_preview(const char *prefix, const char *name)
+static void screen_preview(const char *prefix, const char *name)
 {
 	char path[256];
 	if (prefix) {
 		snprintf(path, sizeof(path), "%s%s-%d.raw", prefix, name, rotation);
 		preview(path);
 	}
+}
+
+static void enter_advanced(void)
+{
+	unsigned before = scans;
+	assert(start_ui(1) && page == PAGE_BOOT && focused() == FB_UI_START);
+	key(0);
+	tap(KEY_UP);
+	tap(KEY_UP);
+	tap(KEY_POWER);
+	assert(page == PAGE_ADVANCED && focused() == FB_UI_ENTRIES && scans == before);
+}
+
+static void check_disabled(unsigned index)
+{
+	struct rectangle row = transform(64, 334 + 63 * index, 1, 1);
+	assert(page == PAGE_ENTRIES && focused() == FB_UI_ENTRY_1 + index);
+	assert(!strcmp(caption(focused()), talih_entry_name(index)));
+	assert(entry_states[index] != TALIH_ENTRY_READY && pixels[row.y * STRIDE + row.x] == LINE);
+	key(KEY_POWER);
+	assert(sample(KEY_POWER, CONFIRM_MS + 500) == FB_UI_NONE);
+	assert(!holding && !confirming && !navigating);
+	key(0);
+	assert(page == PAGE_ENTRIES && focused() == FB_UI_ENTRY_1 + index);
+}
+
+static void test_entries(const char *prefix)
+{
+	unsigned i;
+	rotation = 90;
+	mock_xyz[0] = mock_xyz[1] = 0;
+	mock_xyz[2] = 256;
+	enter_advanced();
+	assert(chinese && !strcmp(caption(focused()), "其它启动项"));
+	screen_preview(prefix, "advanced");
+	key(KEY_POWER);
+	assert(!scans);
+	key(0);
+	assert(scans == 1 && current_page()->count == TALIH_ENTRY_COUNT + 1);
+	assert(!memcmp(entry_states, mock_entries, sizeof(mock_entries)));
+	screen_preview(prefix, "empty");
+	for (i = 0; i < TALIH_ENTRY_COUNT; ++i) {
+		check_disabled(i);
+		tap(KEY_DOWN);
+	}
+	assert(focused() == FB_UI_BACK);
+	tap(KEY_POWER);
+	assert(page == PAGE_ADVANCED && focused() == FB_UI_ENTRIES && scans == 1);
+
+	mock_entries[0] = TALIH_ENTRY_UNAVAILABLE;
+	mock_entries[1] = TALIH_ENTRY_INVALID;
+	mock_entries[2] = TALIH_ENTRY_READY;
+	tap(KEY_POWER);
+	assert(!memcmp(entry_states, mock_entries, sizeof(mock_entries)));
+	check_disabled(0);
+	screen_preview(prefix, "unavailable");
+	tap(KEY_DOWN);
+	check_disabled(1);
+	screen_preview(prefix, "invalid");
+	tap(KEY_DOWN);
+	assert(focused() == FB_UI_ENTRY_3 && !entry_disabled(focused()));
+	pose(0, 256, 0, 4);
+	assert(rotation == 0 && focused() == FB_UI_ENTRY_3);
+	screen_preview(prefix, "ready");
+	pose(-256, 0, 0, 4);
+	assert(rotation == 270 && focused() == FB_UI_ENTRY_3 && scans == 2);
+	screen_preview(prefix, "ready");
+	key(KEY_POWER);
+	assert(sample(KEY_POWER, CONFIRM_MS - 1) == FB_UI_NONE && holding && !confirming);
+	key(0);
+	assert(!holding && !confirming);
+	key(KEY_POWER);
+	assert(sample(KEY_POWER, CONFIRM_MS) == FB_UI_NONE && confirming);
+	screen_preview(prefix, "release");
+	key(KEY_POWER | KEY_DOWN);
+	key(0);
+	assert(!holding && !confirming && focused() == FB_UI_ENTRY_3 && scans == 2);
+
+	/* Re-enter in English: the old READY must not survive a failed scan. */
+	tap(KEY_DOWN);
+	tap(KEY_DOWN);
+	tap(KEY_POWER);
+	tap(KEY_UP);
+	tap(KEY_UP);
+	assert(focused() == FB_UI_LANGUAGE);
+	tap(KEY_POWER);
+	tap(KEY_DOWN);
+	tap(KEY_DOWN);
+	assert(!chinese && !strcmp(caption(focused()), "Boot images") && scans == 2);
+	mock_scan_error = 1;
+	tap(KEY_POWER);
+	mock_scan_error = 0;
+	for (i = 0; i < TALIH_ENTRY_COUNT; ++i)
+		assert(entry_states[i] == TALIH_ENTRY_UNAVAILABLE);
+	tap(KEY_DOWN);
+	tap(KEY_DOWN);
+	check_disabled(2);
+	assert(scans == 3);
+	screen_preview(prefix, "unavailable-en");
+	fb_ui_shutdown();
+
+	for (i = 0; i < TALIH_ENTRY_COUNT; ++i) {
+		mock_entries[i] = TALIH_ENTRY_READY;
+		enter_advanced();
+		tap(KEY_POWER);
+		for (unsigned j = 0; j < i; ++j)
+			tap(KEY_DOWN);
+		if (i == 0) {
+			pose(0, -256, 0, 4);
+			assert(rotation == 180 && focused() == FB_UI_ENTRY_1);
+			screen_preview(prefix, "ready-en");
+		}
+		check_launch(FB_UI_ENTRY_1 + i);
+		fb_ui_shutdown();
+	}
+	/* Even a stale navigation request cannot scan or reuse READY after USB starts. */
+	fb_ui_init();
+	navigate(FB_UI_ENTRIES);
+	assert(page == PAGE_USB && entry_disabled(FB_UI_ENTRY_4) && scans == 3 + TALIH_ENTRY_COUNT);
+	fb_ui_shutdown();
+	chinese = 1;
+	puts("PASS: early boot images, lazy scans, disabled states, rotation, cancellation, four actions and USB isolation");
 }
 
 static void begin_range(const char *name, uint64_t total, uint64_t off, uint64_t size)
@@ -298,7 +441,7 @@ static void test_fetch(const char *prefix)
 		begin_range("system_a", total, off, size);
 		assert(fetch.prefix && percent == last && (i == 0 || !presented_area));
 		if (i == 93)
-			fetch_preview(prefix, "tail");
+			screen_preview(prefix, "tail");
 		for (uint64_t n = 512 << 10; n < size; n += 1 << 20) {
 			now += 31;
 			presented_area = 0;
@@ -315,7 +458,7 @@ static void test_fetch(const char *prefix)
 		       fetch.state == FETCH_PARTIAL && presented_area < 20000 && fetch.busy);
 		last = percent;
 		if (i == 46) {
-			fetch_preview(prefix, "half");
+			screen_preview(prefix, "half");
 			presented_area = 0;
 			fb_ui_begin("getvar:partition-size:system_a");
 			fb_ui_end(1, "0xba955000");
@@ -323,7 +466,7 @@ static void test_fetch(const char *prefix)
 		}
 	}
 	assert(percent == 100 && fetch.pos == total && !fetch.busy && frames <= 99);
-	fetch_preview(prefix, "complete");
+	screen_preview(prefix, "complete");
 	printf("PASS: 94 system_a slices, %u in-stream updates, peak %u logical pixels\n", frames, max_area);
 
 	/* Abort partway through a buffer, then handle a delayed probe and rotate. */
@@ -341,7 +484,7 @@ static void test_fetch(const char *prefix)
 	now += 1600;
 	pose(0, 256, 0, 4);
 	assert(rotation == 0 && fetch.state == FETCH_FAILED && percent == 1);
-	fetch_preview(prefix, "failed");
+	screen_preview(prefix, "failed");
 	begin_range("system_a", total, chunk + 16384, 4096);
 	assert(!fetch.prefix);
 	ack_range();
@@ -353,11 +496,11 @@ static void test_fetch(const char *prefix)
 	ack_range();
 	assert(!strcmp(fetch.lines[0], "POS 5368713339/16106127360B"));
 	assert(!strcmp(fetch.lines[1], "READ 4096/4096 B"));
-	fetch_preview(prefix, "seek");
+	screen_preview(prefix, "seek");
 	begin_range("super", super, super - chunk, chunk);
 	ack_range();
 	assert(!fetch.prefix && fetch.state == FETCH_PARTIAL && percent < 100);
-	fetch_preview(prefix, "range-end");
+	screen_preview(prefix, "range-end");
 	begin_range("super", super, super, 0);
 	ack_range();
 	assert(!fetch.prefix && fetch.state == FETCH_PARTIAL);
@@ -417,9 +560,12 @@ static void test_fetch(const char *prefix)
 
 int main(int argc, char **argv)
 {
-	const char *fetch_prefix = NULL;
+	const char *fetch_prefix = NULL, *entry_prefix = NULL;
 	if (argc == 3 && !strcmp(argv[1], "--fetch")) {
 		fetch_prefix = argv[2];
+		argc = 1;
+	} else if (argc == 3 && !strcmp(argv[1], "--entries")) {
+		entry_prefix = argv[2];
 		argc = 1;
 	}
 	static const uint32_t guard = 0xabba1234;
@@ -513,6 +659,7 @@ int main(int argc, char **argv)
 		assert(now - start == 3000 && last_step == 30);
 	}
 	test_manager(argc > 5 ? argv[5] : NULL);
+	test_entries(entry_prefix);
 	test_fetch(fetch_prefix);
 	assert(frame[0] == guard && frame[sizeof(frame) / sizeof(*frame) - 1] == guard);
 	puts("PASS: boot menu, USB navigation, Chinese, rotation, bounds, progress, debounce and hold/release");

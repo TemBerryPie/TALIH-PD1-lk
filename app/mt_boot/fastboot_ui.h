@@ -19,9 +19,17 @@ enum fb_ui_action {
 	FB_UI_DEBUG,
 	FB_UI_LANGUAGE,
 	FB_UI_BACK,
+	FB_UI_ENTRIES,
+	/* Contiguous early-boot actions, indexed like talih_entry_name(). */
+	FB_UI_ENTRY_1,
+	FB_UI_ENTRY_2,
+	FB_UI_ENTRY_3,
+	FB_UI_ENTRY_4,
 };
 
 #ifdef TALIH_FASTBOOT_UI
+#include "talih_trial.h"
+
 enum fb_ui_action talih_boot_menu(void);
 void fb_ui_init(void);
 void fb_rotation_init(uint32_t now);

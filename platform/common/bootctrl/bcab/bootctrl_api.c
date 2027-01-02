@@ -160,6 +160,30 @@ const char *bcab_cached_suffix(void)
 		return NULL;
 	return s_suffix[active_slot()];
 }
+
+#ifdef TALIH_PD1
+/* 仅供只读启动项使用。板上的 misc_virtual_ab_message 位于 para 系统区。 */
+char bcab_entry_slot(void)
+{
+	static const uint8_t idle[] = { 2, 0xb0, 0x0a, 0x74, 0x56, 0 };
+	uint8_t vab[64];
+	struct bcab_record current;
+	const char *suffix = bcab_cached_suffix();
+	int slot = slot_of(suffix);
+
+	if (slot < 0 || !successful(slot) || (s_rec.fields0 & 7) != BCAB_SLOTS ||
+	    (s_rec.fields0 >> 6) || (s_rec.fields1 & 1) || (s_rec.slot[slot][1] & 1))
+		return 0;
+	/* 不用 bcab_load() 修复或重建记录，读到的槽位必须与本次启动一致。 */
+	if (partition_read(BCAB_PART, BCAB_OFFSET, (u8 *)&current, sizeof(current)) != sizeof(current) ||
+	    memcmp(&current, &s_rec, sizeof(current)) || memcmp(current.slot_suffix, suffix, 3))
+		return 0;
+	if (partition_read(BCAB_PART, 32768, vab, sizeof(vab)) != sizeof(vab) ||
+	    memcmp(vab, idle, sizeof(idle)))
+		return 0;
+	return suffix[1];
+}
+#endif
 #endif
 
 int set_active_slot(const char *suffix)

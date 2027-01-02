@@ -97,6 +97,9 @@
 #endif
 #include <bootargs.h>
 #include "boot_handoff.h"
+#ifdef TALIH_PD1
+#include "talih_trial.h"
+#endif
 #include <platform/mtk_wdt.h>
 
 #ifndef LK_RAMDISK_MAX_SIZE
@@ -2430,6 +2433,29 @@ void mt_boot_init(const struct app_descriptor *app)
 	{
 		extern void boot_trace_save_now(const char *milestone);
 		boot_trace_save_now("mt_boot");
+	}
+#endif
+#ifdef TALIH_PD1
+	if (g_boot_mode == NORMAL_BOOT) {
+		switch (talih_prepare_selected()) {
+		case TALIH_TRIAL_NONE:
+			break;
+		case TALIH_TRIAL_PREPARED:
+			boot_linux_prepared();
+			panic("Boot entry returned\n");
+			break;
+		case TALIH_TRIAL_FASTBOOT:
+			dprintf(CRITICAL, "[ENTRY] %s; entering fastboot\n", talih_trial_error());
+			g_boot_mode = FASTBOOT;
+			goto fastboot;
+		case TALIH_TRIAL_RESET:
+			dprintf(CRITICAL, "[ENTRY] %s; restarting LK\n", talih_trial_error());
+			save_pllk_log();
+			Set_Clr_RTC_PDN1_bit13(true);
+			mtk_arch_reset(1);
+			panic("LK reset failed\n");
+			break;
+		}
 	}
 #endif
 	/* Will not return */
