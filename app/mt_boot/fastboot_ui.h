@@ -28,6 +28,7 @@ void fb_rotation_init(uint32_t now);
 int fb_rotation_poll(uint32_t now, int current);
 const char *fb_rotation_gravity(void);
 void fb_ui_shutdown(void);
+void fb_ui_release_overlay(void);
 void fb_ui_usb(int online);
 enum fb_ui_action fb_ui_poll(void);
 void fb_ui_execute(enum fb_ui_action action);
@@ -41,6 +42,7 @@ void fb_ui_end(int success, const char *message);
 #else
 #define fb_ui_init() ((void)0)
 #define fb_ui_shutdown() ((void)0)
+#define fb_ui_release_overlay() ((void)0)
 #define fb_ui_usb(online) ((void)0)
 #define fb_ui_begin(command) ((void)0)
 #define fb_ui_progress(done, total) ((void)0)

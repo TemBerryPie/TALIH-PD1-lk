@@ -96,6 +96,7 @@
 #include <load_vfy_ramdisk.h>
 #endif
 #include <bootargs.h>
+#include "boot_handoff.h"
 #include <platform/mtk_wdt.h>
 
 #ifndef LK_RAMDISK_MAX_SIZE
@@ -1844,15 +1845,25 @@ void get_AB_OTA_name(char *part_name, int size)
 }
 #endif /* MTK_AB_OTA_UPDATER */
 
+static void load_storage_image(uint32_t type)
+{
+	int ret = load_vfy_boot(type, CFG_BOOTIMG_LOAD_ADDR);
+#ifdef TALIH_PD1
+	if (ret || !g_boot_info.img_loaded) {
+		dprintf(CRITICAL, "[BOOT] storage load failed type=%u ret=%d; restart LK\n", type, ret);
+		save_pllk_log();
+		Set_Clr_RTC_PDN1_bit13(true);
+		mtk_arch_reset(1);
+		panic("LK reset failed\n");
+	}
+#else
+	PAL_ASSERT(ret >= 0);
+#endif
+}
+
 int boot_linux_from_storage(void)
 {
 	{ extern void ayaneo_boot_stamp(int i); ayaneo_boot_stamp(11); }   /* oem boottime: boot from storage */
-	int ret = 0;
-	uint32_t kernel_target_addr = 0;
-	uint32_t ramdisk_target_addr = 0;
-	uint32_t tags_target_addr = 0;
-	uint32_t ramdisk_addr = 0;
-	uint32_t ramdisk_real_sz = 0;
 #if defined(CFG_NAND_BOOT)
 #define CMDLINE_TMP_CONCAT_SIZE 110
 	char cmdline_tmpbuf[CMDLINE_TMP_CONCAT_SIZE];
@@ -1968,8 +1979,7 @@ int boot_linux_from_storage(void)
 			 NAND_MANF_CMDLINE, nand_flash_man_code, NAND_DEV_CMDLINE, nand_flash_dev_id);
 		cmdline_append(cmdline_tmpbuf);
 #endif
-		ret = load_vfy_boot(BOOTIMG_TYPE_BOOT, CFG_BOOTIMG_LOAD_ADDR);
-		PAL_ASSERT(ret >= 0);
+		load_storage_image(BOOTIMG_TYPE_BOOT);
 
 		PROFILING_END();
 		break;
@@ -1980,8 +1990,7 @@ int boot_linux_from_storage(void)
 		 */
 		PROFILING_START("load recovery image");
 
-		ret = load_vfy_boot(BOOTIMG_TYPE_RECOVERY, CFG_BOOTIMG_LOAD_ADDR);
-		PAL_ASSERT(ret >= 0);
+		load_storage_image(BOOTIMG_TYPE_RECOVERY);
 
 		PROFILING_END();
 		break;
@@ -1995,8 +2004,7 @@ int boot_linux_from_storage(void)
 			 NAND_MANF_CMDLINE, nand_flash_man_code, NAND_DEV_CMDLINE, nand_flash_dev_id);
 		cmdline_append(cmdline_tmpbuf);
 #endif
-		ret = load_vfy_boot(BOOTIMG_TYPE_BOOT, CFG_BOOTIMG_LOAD_ADDR);
-		PAL_ASSERT(ret >= 0);
+		load_storage_image(BOOTIMG_TYPE_BOOT);
 
 		PROFILING_END();
 		break;
@@ -2007,11 +2015,17 @@ int boot_linux_from_storage(void)
 		break;
 
 	}
-	kernel_target_addr = get_kernel_target_addr();
-	ramdisk_target_addr = get_ramdisk_target_addr();
-	ramdisk_addr = get_ramdisk_addr();
-	ramdisk_real_sz = get_ramdisk_real_sz();
-	tags_target_addr = get_tags_addr();
+	return boot_linux_prepared();
+}
+
+/* 存储和一次性 RAM 启动共用设备树、ramdisk、命令行和内核交接。 */
+int boot_linux_prepared(void)
+{
+	uint32_t kernel_target_addr = get_kernel_target_addr();
+	uint32_t ramdisk_target_addr = get_ramdisk_target_addr();
+	uint32_t ramdisk_addr = get_ramdisk_addr();
+	uint32_t ramdisk_real_sz = get_ramdisk_real_sz();
+	uint32_t tags_target_addr = get_tags_addr();
 
 	PAL_ASSERT(kernel_target_addr != 0);
 	PAL_ASSERT(ramdisk_target_addr != 0);

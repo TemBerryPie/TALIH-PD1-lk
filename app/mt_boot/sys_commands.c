@@ -88,10 +88,13 @@ static void talih_clear_boot_flags(bool stay_fastboot)
 
 extern struct fastboot_var *varlist;
 extern struct fastboot_cmd *cmdlist;
-extern int boot_linux_from_storage(void);
+#include "boot_handoff.h"
+#ifdef TALIH_PD1
+#include <load_vfy_boot.h>
+#include <libfdt.h>
+#include "talih_boot_image.h"
+#endif
 extern const char *mt_disp_get_lcm_id(void);
-extern void boot_linux(void *kernel, unsigned *tags, char *cmdline,
-		       unsigned machtype, void *ramdisk, unsigned ramdisk_sz);
 extern unsigned int memory_size();
 extern void custom_port_in_kernel(BOOTMODE boot_mode, char *command);
 #ifdef MTK_OFF_MODE_CHARGE_SUPPORT
@@ -687,6 +690,45 @@ extern unsigned int g_bimg_sz;
 #define ROUND_TO_PAGE(x,y) (((x) + (y)) & (~(y)))
 void cmd_boot(const char *arg, void *data, unsigned sz)
 {
+#ifdef TALIH_PD1
+	const void *fdt = NULL;
+	const char *reason;
+	const char *slot = bcab_cached_suffix();
+
+	/* 可恢复的输入错误必须先于预留内存、设置 boot_info 和关闭 USB。 */
+	if (*arg || !slot || get_bootup_status(slot) != 1) {
+		fastboot_fail("RAM boot requires a successful active slot");
+		return;
+	}
+	reason = talih_check_boot(data, sz, get_dtbo_img_size(), &fdt);
+	if (reason || !get_dtbo_load_addr() || fdt_check_header(fdt)) {
+		fastboot_fail(reason ? reason : "Invalid device tree");
+		return;
+	}
+
+	dprintf(ALWAYS, "[RAMBOOT] begin bytes=%u slot=%s\n", sz, slot);
+	g_boot_mode = NORMAL_BOOT;
+	if (load_vfy_boot_ram(data, sz) || !g_boot_info.img_loaded ||
+	    !cmdline_append("androidboot.talih_boot_source=ram")) {
+		/* 加载器已可能保留 mblock 和 FDT，不能重用半初始化的上下文。 */
+		dprintf(CRITICAL, "[RAMBOOT] prepare failed; restarting LK\n");
+		fastboot_fail("Boot preparation failed; restarting LK");
+		save_pllk_log();
+		fb_ui_shutdown();
+		udc_stop();
+		Set_Clr_RTC_PDN1_bit13(true);
+		mtk_arch_reset(1);
+		return;
+	}
+	dprintf(ALWAYS, "[RAMBOOT] prepared kernel=%x ramdisk=%x dtb=%x\n",
+		get_kernel_target_addr(), get_ramdisk_target_addr(), get_tags_addr());
+	fastboot_okay("");
+	fb_ui_release_overlay();
+	udc_stop();
+	timer_cancel(&wdt_timer);
+	mtk_wdt_restart();
+	boot_linux_prepared();
+#else
 	unsigned kernel_actual;
 	unsigned ramdisk_actual;
 	struct bootimg_hdr *boot_hdr;
@@ -847,12 +889,11 @@ void cmd_boot(const char *arg, void *data, unsigned sz)
 	dprintf(CRITICAL, "Command: %s\n", boot_hdr->cmdline);
 
 	boot_linux((void *) boot_hdr->kernel_addr, (void *) boot_hdr->tags_addr,
-		   (char *) cmdline_get(), board_machtype(),
-		   (void *) boot_hdr->ramdisk_addr, boot_hdr->ramdisk_sz);
+		   board_machtype(), (void *) boot_hdr->ramdisk_addr, boot_hdr->ramdisk_sz);
 _cmd_boot_exit:
 	free(boot_hdr);
 	return;
-
+#endif
 }
 
 

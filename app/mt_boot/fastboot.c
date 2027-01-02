@@ -1146,7 +1146,12 @@ int fastboot_init(void *base, unsigned size)
 		goto fail_udc_register;
 	}
 
+#ifdef TALIH_PD1
+	/* RAM 引导在此线程完成镜像验证、设备树准备和内核交接。 */
+	thr = thread_create("fastboot", fastboot_handler, 0, DEFAULT_PRIORITY, 32768);
+#else
 	thr = thread_create("fastboot", fastboot_handler, 0, DEFAULT_PRIORITY, DEFAULT_STACK_SIZE);
+#endif
 	if (!thr) {
 		ret = -1;
 		goto fail_alloc_in;

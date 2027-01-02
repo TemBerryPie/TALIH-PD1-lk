@@ -47,6 +47,9 @@ int mboot_android_load_factoryimg_hdr(char *part_name, unsigned long addr);
 int mboot_android_load_factoryimg(char *part_name, unsigned long addr);
 
 int load_vfy_boot(uint32_t bootimg_type, uint32_t addr);
+#ifdef TALIH_PD1
+int load_vfy_boot_ram(void *data, uint32_t size);
+#endif
 char *get_dtbo_part_name(void);
 
 extern void *avb_heap;

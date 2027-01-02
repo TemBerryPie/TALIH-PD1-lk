@@ -299,9 +299,10 @@ static uint32_t boot_post_processing(AvbOps *ops, uint32_t bootimg_type,
 	for (i = 0; i < slot_data->num_loaded_partitions; i++) {
 		if (!strcmp(part_name,
 			    slot_data->loaded_partitions[i].partition_name)) {
-			memcpy((void *)boot_load_addr,
-			       (void *)((uint8_t *)slot_data->loaded_partitions[i].data),
-			       slot_data->loaded_partitions[i].data_size);
+			if (slot_data->loaded_partitions[i].data != (uint8_t *)boot_load_addr)
+				memcpy((void *)boot_load_addr,
+				       slot_data->loaded_partitions[i].data,
+				       slot_data->loaded_partitions[i].data_size);
 			break;
 		}
 	}
@@ -329,12 +330,11 @@ static uint32_t boot_post_processing(AvbOps *ops, uint32_t bootimg_type,
 	}
 #endif
 #endif
-	load_bootinfo_bootimg((void *)boot_load_addr);
-	prepare_kernel_dtb();
-
-	if (i == slot_data->num_loaded_partitions) {
-		ret = AVB_SLOT_VERIFY_RESULT_ERROR_INVALID_ARGUMENT;
-		goto end;
+	if (i == slot_data->num_loaded_partitions)
+		return AVB_SLOT_VERIFY_RESULT_ERROR_INVALID_ARGUMENT;
+	if (load_bootinfo_bootimg((void *)boot_load_addr) || prepare_kernel_dtb()) {
+		pal_log_err("[avb] boot image or DTB preparation failed\n");
+		return AVB_IO_RESULT_ERROR_IO;
 	}
 	/* process kernel cmdline */
 #ifdef SYSTEM_AS_ROOT
@@ -407,8 +407,9 @@ static uint32_t handle_vboot_state(uint32_t bootimg_type)
 	return ret;
 }
 
-int load_vfy_boot(uint32_t bootimg_type, uint32_t addr)
+static int load_boot_with_ops(uint32_t bootimg_type, AvbABOps *source)
 {
+	const bool trial = source != &ab_ops;
 	int ret = STATUS_OK;
 	uint32_t img_vfy_time = 0;
 	AvbSlotVerifyResult avb_ret = AVB_SLOT_VERIFY_RESULT_OK;
@@ -497,12 +498,20 @@ int load_vfy_boot(uint32_t bootimg_type, uint32_t addr)
 		// 1. tries_remaining < AVB_AB_MAX_TRIES_REMAINING
 		// 2. tries_remaining > 0
 		// 3. successful_boot is equal to 0
-		increase_tries_remaining();
-		avb_ret = avb_ab_flow(&ab_ops,
+		if (!trial)
+			increase_tries_remaining();
+		avb_ret = avb_ab_flow(source,
 				  boot_partitions,
 				  avb_flag,
 				  hashtree_error_mode,
 				  &slot_data);
+
+		/* 不把 I/O 或元数据错误当作成功，试启动也不能回落到存储镜像。 */
+		if (trial && !((int)avb_ret == AVB_AB_FLOW_RESULT_OK ||
+		               (int)avb_ret == AVB_AB_FLOW_RESULT_OK_WITH_VERIFICATION_ERROR)) {
+			ret = -1;
+			goto end;
+		}
 
 		if (avb_flag & AVB_SLOT_VERIFY_FLAGS_ALLOW_VERIFICATION_ERROR)
 			avb_ret = AVB_SLOT_VERIFY_RESULT_OK;
@@ -517,7 +526,14 @@ int load_vfy_boot(uint32_t bootimg_type, uint32_t addr)
 	}
 
 	if (avb_ret == AVB_SLOT_VERIFY_RESULT_OK) {
-		ret = boot_post_processing(ab_ops.ops, bootimg_type, slot_data);
+		if (trial && (!slot_data || slot_data->num_loaded_partitions != 1 ||
+		    !slot_data->loaded_partitions[0].preloaded ||
+		    slot_data->loaded_partitions[0].data != source->ops->user_data)) {
+			pal_log_err("[RAMBOOT] missing preloaded boot image\n");
+			ret = -1;
+			goto end;
+		}
+		ret = boot_post_processing(source->ops, bootimg_type, slot_data);
 		if (ret)
 			goto end;
 
@@ -554,6 +570,11 @@ end:
 
 	pal_log_err("[avb] avb_ret = %d\n", avb_ret);
 	pal_log_err("[avb] ret = %d\n", ret);
+#ifdef TALIH_PD1
+	/* 后续锁状态查询会改写 ret，先保留加载或 DTB 准备失败的原因。 */
+	if (ret || avb_ret != AVB_SLOT_VERIFY_RESULT_OK || !g_boot_info.img_loaded)
+		return ret ? ret : -1;
+#endif
 
 	/* if device state is "unlocked," override
 	 * boot state with "ORANGE."
@@ -587,4 +608,46 @@ end:
 
 	return ret;
 }
+
+int load_vfy_boot(uint32_t bootimg_type, uint32_t addr)
+{
+	return load_boot_with_ops(bootimg_type, &ab_ops);
+}
+
+#ifdef TALIH_PD1
+#include "talih_boot_image.h"
+
+/* 只在本次调用中向 libavb 提供已下载的 boot，其他分区沿用板级实现。 */
+static AvbIOResult ram_boot_partition(AvbOps *ops, const char *name, size_t requested,
+				      uint8_t **out, size_t *actual)
+{
+	const char *suffix = get_suffix();
+	*out = NULL;
+	*actual = 0;
+	if (strncmp(name, "boot_", 5))
+		return AVB_IO_RESULT_OK;
+	if (!suffix || strcmp(name + 4, suffix) || requested != TALIH_BOOT_CAPACITY)
+		return AVB_IO_RESULT_ERROR_IO;
+	*out = ops->user_data;
+	*actual = requested;
+	pal_log_err("[RAMBOOT] source=USB partition=%s bytes=%u\n", name, (unsigned)requested);
+	return AVB_IO_RESULT_OK;
+}
+
+int load_vfy_boot_ram(void *data, uint32_t size)
+{
+	AvbABOps flow = ab_ops;
+	AvbOps ops = *ab_ops.ops;
+	if (data != (void *)target_get_scratch_address() || !size ||
+	    size > TALIH_BOOT_CAPACITY || TALIH_BOOT_CAPACITY > SCRATCH_SIZE)
+		return -1;
+	/* 紧凑镜像的尾部补零，不能把上次 download 的内容传给加载器。 */
+	memset((uint8_t *)data + size, 0, TALIH_BOOT_CAPACITY - size);
+	flow.ops = &ops;
+	ops.ab_ops = &flow;
+	ops.user_data = data;
+	ops.get_preloaded_partition = ram_boot_partition;
+	return load_boot_with_ops(BOOTIMG_TYPE_BOOT, &flow);
+}
+#endif
 

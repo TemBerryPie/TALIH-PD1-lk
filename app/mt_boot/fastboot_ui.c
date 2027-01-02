@@ -610,7 +610,7 @@ void fb_ui_init(void)
 	if (!start_ui(0))
 		return;
 #ifndef FB_UI_HOST
-	fastboot_publish("talih-ui", "M5");
+	fastboot_publish("talih-ui", "M6");
 	fastboot_publish("talih-rotation", rotation_value);
 	fastboot_publish("talih-gravity", fb_rotation_gravity());
 #endif
@@ -626,13 +626,20 @@ enum fb_ui_action talih_boot_menu(void)
 		thread_sleep(50);
 		action = fb_ui_poll();
 	} while (action == FB_UI_NONE);
+	fb_ui_release_overlay();
+	return action;
+}
+
+void fb_ui_release_overlay(void)
+{
 	fb_ui_shutdown();
+	if (!pixels)
+		return;
 	/* 清掉独立的菜单层，恢复透明，不触碰第一页的 Logo。 */
 	memset(pixels, 0, PAGE_BYTES);
 	arch_clean_cache_range((addr_t)pixels, PAGE_BYTES);
 	pixels = NULL;
 	owner = NULL;
-	return action;
 }
 #endif
 

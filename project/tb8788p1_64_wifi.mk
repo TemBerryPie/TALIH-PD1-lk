@@ -6,7 +6,7 @@ TARGET := tb8788p1_64_wifi
 # Board marker used by shared code for TALIH-PD1 specific handling (para A/B record,
 # ramoops address, no fstab suffix, ...).
 DEFINES += TALIH_PD1
-TALIH_RELEASE := M5.0-rc3
+TALIH_RELEASE := M6.0-rc1
 MODULES += app/mt_boot \
            dev/lcm \
            lib/lp_lite
