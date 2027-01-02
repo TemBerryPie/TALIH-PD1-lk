@@ -2459,10 +2459,13 @@ void service_interrupts(void) {
 	DBG_I("interrupt: intrusb [%x] intrtx[%x] intrrx [%x] intrdma[%x] intrqmu [%x] intrltssm [%x]\r\n"
 	      , intrusb, intrtx, intrrx, dmaintr, intrqmu, ltssm);
 #endif
+#if !defined(TALIH_PD1) || DBG_USB_IRQ
+	/* TALIH 的新 OUT 由 fetch 线程轮询；中断内同步打印会延误旧 IN 的取消。 */
 	if (!(intrusb || intrep || dmaintr || intrqmu || ltssm || intrqmudone)) {
 		DBG_I("[NULL INTR] REG_INTRL1 = 0x%08X\n",
 		      (u32)lv1_isr);
 	}
+#endif
 
 #ifdef SUPPORT_QMU
 	writel(intrqmudone, U3D_QISAR0);
@@ -2872,15 +2875,7 @@ int udc_request_cancel(struct udc_endpoint *ept, struct udc_request *req)
 	if (cancelled && usb_online) {
 		if (ept->in) {
 			writel(QMU_Q_STOP, U3D_TXQCSR(ept->num));
-#ifdef TALIH_PD1
-			/* 新 OUT 后主机可能立即读 IN。先完成 FIFO 复位脉冲，
-			 * 不让旧数据在 1 ms 的复位等待期间仍占用发送端点。 */
-			if (s_fwatch_active) {
-				mt_udc_flush_fifo(ept->num, USB_DIR_IN);
-				readl(U3D_EP_RST);
-			} else
-#endif
-				mu3d_hal_reset_qmu_ep(ept->num, USB_DIR_IN);
+			mu3d_hal_reset_qmu_ep(ept->num, USB_DIR_IN);
 			g_mt_tx_kick_pending = 1;
 		}
 		if (mu3d_hal_reset_qmu_queue(ept->num, ept->in ? USB_DIR_IN : USB_DIR_OUT))
